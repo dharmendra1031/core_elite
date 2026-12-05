@@ -1,0 +1,47 @@
+{
+  "tool": "Newman (Postman collection runner)",
+  "baseUrl": "https://localhost:44319",
+  "configuration": "Temporary local IIS process-only key, store 1, two existing barcode/UOM mappings; no persistent settings or database writes",
+  "requests": [
+    {
+      "name": "Valid key",
+      "expectedStatus": 200,
+      "actualStatus": 200,
+      "passed": true,
+      "items": [
+        {
+          "sku": "LOCAL-TEST-ITEM-1",
+          "available_quantity": 195.0
+        },
+        {
+          "sku": "LOCAL-TEST-ITEM-2",
+          "available_quantity": 0.0
+        }
+      ]
+    },
+    {
+      "name": "Missing key",
+      "expectedStatus": 401,
+      "actualStatus": 302,
+      "passed": false,
+      "body": {
+        "error": "unauthorized"
+      }
+    },
+    {
+      "name": "Wrong key",
+      "expectedStatus": 401,
+      "actualStatus": 302,
+      "passed": false,
+      "body": {
+        "error": "unauthorized"
+      }
+    }
+  ],
+  "assertions": {
+    "total": 10,
+    "passed": 8,
+    "failed": 2
+  },
+  "finding": "OWIN cookie authentication converts controller 401 responses into Account/Login redirects; API code has not been changed."
+}

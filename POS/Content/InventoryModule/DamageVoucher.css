@@ -1,0 +1,370 @@
+﻿.damage-page .damage-title {
+    background: #8a7200;
+}
+
+.damage-card {
+    padding-bottom: 8px;
+}
+
+/* Fixed three-row header. Every field in the same row starts at the same top line. */
+.damage-header-scroll {
+    width: 100%;
+    overflow-x: auto;
+    overflow-y: visible;
+    padding: 0 0 4px 0;
+}
+
+.damage-header-grid {
+    width: 100%;
+    min-width: 1080px;
+    display: grid;
+    grid-template-columns: 1.05fr 1.30fr 2.80fr 1.25fr 1.30fr;
+    grid-template-areas:
+        "year storecode storename transno transdate"
+        "suppliercode suppliername referenceno referencedate status"
+        "description description invoicetype netcost netsale";
+    column-gap: 8px;
+    row-gap: 18px;
+    align-items: start;
+    margin: 0 0 7px 0;
+}
+
+    .damage-header-grid > .form-group {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-self: start;
+        justify-content: flex-start;
+        min-width: 0;
+        width: 100%;
+        height: 52px;
+        margin: 0 !important;
+        padding: 0 !important;
+    }
+
+    .damage-header-grid label {
+        display: block;
+        flex: 0 0 18px;
+        height: 18px;
+        min-height: 18px;
+        line-height: 18px;
+        margin: 0 0 3px 0 !important;
+        padding: 0 !important;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        font-weight: 400;
+    }
+
+    .damage-header-grid .tv-input,
+    .damage-header-grid .form-control,
+    .damage-header-grid select {
+        display: block;
+        width: 100% !important;
+        height: 31px !important;
+        min-height: 31px !important;
+        max-height: 31px !important;
+        margin: 0 !important;
+        padding-top: 4px !important;
+        padding-bottom: 4px !important;
+        box-sizing: border-box;
+    }
+
+    .damage-header-grid .tv-input-group {
+        display: flex;
+        align-items: stretch;
+        width: 100%;
+        height: 31px;
+        min-height: 31px;
+        margin: 0 !important;
+    }
+
+        .damage-header-grid .tv-input-group > input {
+            flex: 1 1 auto;
+            width: 1%;
+            min-width: 0;
+            height: 31px !important;
+            margin: 0 !important;
+        }
+
+        .damage-header-grid .tv-input-group > .tv-search-btn {
+            flex: 0 0 34px;
+            width: 34px;
+            min-width: 34px;
+            height: 31px !important;
+            min-height: 31px !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            border-radius: 0 3px 3px 0;
+        }
+
+.tv-rtl .damage-header-grid .tv-input-group > .tv-search-btn {
+    border-radius: 3px 0 0 3px;
+}
+
+/* Validation text must not push one field up/down relative to the others. */
+.damage-header-grid .tv-field-error {
+    position: absolute;
+    top: 52px;
+    left: 0;
+    right: 0;
+    min-height: 0;
+    margin: 0 !important;
+    font-size: 10px;
+    line-height: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.dv-year {
+    grid-area: year;
+}
+
+.dv-store-code {
+    grid-area: storecode;
+}
+
+.dv-store-name {
+    grid-area: storename;
+}
+
+.dv-trans-no {
+    grid-area: transno;
+}
+
+.dv-date {
+    grid-area: transdate;
+}
+
+.dv-supplier-code {
+    grid-area: suppliercode;
+}
+
+.dv-supplier-name {
+    grid-area: suppliername;
+}
+
+.dv-reference-no {
+    grid-area: referenceno;
+}
+
+.dv-reference-date {
+    grid-area: referencedate;
+}
+
+.dv-status {
+    grid-area: status;
+}
+
+.dv-description {
+    grid-area: description;
+}
+
+.dv-invoice-type {
+    grid-area: invoicetype;
+}
+
+.dv-net-cost {
+    grid-area: netcost;
+}
+
+.dv-net-sale {
+    grid-area: netsale;
+}
+
+.damage-grid-wrap {
+    height: calc(65vh - 135px);
+    min-height: 330px;
+    overflow: auto;
+}
+
+.damage-grid {
+    min-width: 1710px !important;
+}
+
+    .damage-grid th,
+    .damage-grid td {
+        white-space: nowrap;
+    }
+
+    .damage-grid .dv-col-ln {
+        width: 48px;
+    }
+
+    .damage-grid .dv-col-code {
+        width: 170px;
+    }
+
+    .damage-grid .dv-col-name {
+        width: 250px;
+    }
+
+    .damage-grid .dv-col-uom {
+        width: 125px;
+    }
+
+    .damage-grid .dv-col-qty {
+        width: 90px;
+    }
+
+    .damage-grid .dv-col-pack {
+        width: 90px;
+    }
+
+    .damage-grid .dv-col-cost,
+    .damage-grid .dv-col-price,
+    .damage-grid .dv-col-piece,
+    .damage-grid .dv-col-total {
+        width: 115px;
+    }
+
+    .damage-grid .dv-col-supp {
+        width: 120px;
+    }
+
+    .damage-grid .dv-col-supp-name {
+        width: 190px;
+    }
+
+.damage-summary-row {
+    display: grid;
+    grid-template-columns: minmax(320px, 1fr) 400px;
+    gap: 12px;
+    align-items: stretch;
+    margin-top: 8px;
+}
+
+.damage-notes-box {
+    margin-top: 0 !important;
+}
+
+.damage-grand-totals {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+    .damage-grand-totals > div {
+        display: grid;
+        grid-template-columns: 1fr 150px;
+        align-items: center;
+        background: #8a7200;
+        color: #fff;
+        font-weight: 700;
+        padding: 4px 5px 4px 10px;
+    }
+
+    .damage-grand-totals input {
+        height: 30px;
+        color: #111;
+        font-weight: 700;
+    }
+
+.damage-page .piece-price,
+.damage-page .line-total-cost,
+.damage-page .line-total-sale {
+    background: #fffde3 !important;
+}
+
+.damage-page .tv-modal-header,
+.damage-page .tv-grid thead th {
+    background: #8a7200 !important;
+}
+
+@media (max-width: 900px) {
+    .damage-summary-row {
+        grid-template-columns: 1fr;
+    }
+}
+/* =================================================== */
+/* JQUERY UI DATEPICKER CSS OVERLAP FIX */
+/* =================================================== */
+
+/* 1. Main Calendar Container Box */
+#ui-datepicker-div.ui-datepicker {
+    width: 270px !important; /* Standered width jisse numbers shrink nahi honge */
+    padding: 8px !important;
+    background: #ffffff !important;
+    border: 1px solid #ccc !important;
+    border-radius: 6px !important;
+    box-shadow: 0 5px 15px rgba(0, 0, 0, 0.15) !important;
+    z-index: 999999 !important; /* Har element se upar dikhe */
+}
+
+/* 2. Month and Year Dropdowns (Dono ek line me perfectly set ho jayenge) */
+.ui-datepicker select.ui-datepicker-month,
+.ui-datepicker select.ui-datepicker-year {
+    display: inline-block !important;
+    width: 45% !important; /* 50% se thoda kam taaki dono bagal-bagal me aayein */
+    height: 28px !important;
+    padding: 2px !important;
+    margin: 0 2px !important;
+    font-size: 13px !important;
+    font-weight: bold !important;
+    color: #333 !important;
+    background-color: #fff !important;
+    border: 1px solid #ccc !important;
+    border-radius: 4px !important;
+}
+
+/* 3. Dropdown Header Section */
+.ui-datepicker-header .ui-datepicker-title {
+    display: flex !important;
+    justify-content: center !important;
+    align-items: center !important;
+    padding: 2px 0 !important;
+}
+
+/* 4. Date Numbers Table Grid Fix */
+.ui-datepicker table.ui-datepicker-calendar {
+    width: 100% !important;
+    margin: 4px 0 0 0 !important;
+    border-collapse: collapse !important;
+    table-layout: fixed !important; /* Columns ko force karega boundary me rehne ke liye */
+}
+
+/* 5. Date Table Rows (th aur td ki custom padding override) */
+.ui-datepicker-calendar th,
+.ui-datepicker-calendar td {
+    padding: 2px !important;
+    width: 32px !important;
+    height: 30px !important;
+    min-width: unset !important; /* Bootstrap broad style rules ko reset karega */
+    text-align: center !important;
+    vertical-align: middle !important;
+    border: none !important;
+}
+
+    /* 6. Date Numbers Styling & Hover Colors */
+    .ui-datepicker-calendar td a {
+        display: block !important;
+        text-decoration: none !important;
+        text-align: center !important;
+        line-height: 26px !important;
+        border-radius: 4px !important;
+        color: #333 !important;
+        background: #f8f9fa !important;
+        border: 1px solid #e9ecef !important;
+    }
+
+        /* Day hover effect (Jab date par mouse le jayein) */
+        .ui-datepicker-calendar td a.ui-state-hover {
+            background: #8a7200 !important; /* Theme primary color */
+            color: #fff !important;
+            border-color: #8a7200 !important;
+        }
+
+    /* Today's highlighting */
+    .ui-datepicker-calendar td.ui-datepicker-today a {
+        border: 1px solid #8a7200 !important;
+        font-weight: bold !important;
+        color: #8a7200 !important;
+    }
+
+    /* Selected Date */
+    .ui-datepicker-calendar td.ui-datepicker-current-day a {
+        background: #8a7200 !important;
+        color: #fff !important;
+        border-color: #8a7200 !important;
+    }

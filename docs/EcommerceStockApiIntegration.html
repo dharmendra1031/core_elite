@@ -1,0 +1,56 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>POS Ecommerce Stock API Integration Guide</title><style>
+@page{size:A4;margin:12mm}body{font:9pt Arial,sans-serif;line-height:1.28;color:#182d3a;margin:0}h1{font-size:21pt;margin:0 0 5px;color:#286778}h2{font-size:12pt;color:#286778;margin:10px 0 4px}p{margin:6px 0}table{border-collapse:collapse;width:100%;margin:7px 0;font-size:9pt}td,th{border:1px solid #cdd8de;text-align:left;padding:6px}th{background:#edf3f6}pre{background:#f2f5f7;border:1px solid #d9e2e7;padding:10px;white-space:pre-wrap;overflow-wrap:anywhere;font:7.5pt Consolas,monospace;line-height:1.2}code{font-family:Consolas,monospace}ul,ol{padding-left:20px;margin:6px 0}.muted{color:#617682}.page2{break-before:page}.notice{padding:8px;background:#fff5dc;border-left:3px solid #ce9b2d}h2,pre,table{break-inside:avoid}</style></head><body>
+<h1>POS Ecommerce Stock API</h1><p class="muted">Developer integration guide · 22 November 2026</p>
+<p>Fetch current item names and available stock from the POS database into an ecommerce website. This is a <strong>read-only, server-to-server API</strong>; it does not create orders, reserve inventory or reduce stock.</p>
+<h2>1. Obtain your connection details</h2><p>The POS administrator must supply the published HTTPS base URL, a secret API key and two approved website-SKU → POS-barcode/UOM mappings. Each deployed domain reads its configured database and store. The caller cannot select a database, store or item through query parameters.</p>
+<p><strong>Current limit:</strong> exactly two configured items per response. Quantities are expressed in each mapping's POS UOM (for example PCS or CTN), so confirm that this matches the website selling unit. Item names and quantities come from the database; SKU is the configured website identifier.</p>
+<h2>2. Send this request</h2><pre>GET https://YOUR-POS-DOMAIN/api/ecommerce/stock
+Accept: application/json
+AS5678-WER5679-FRTY45678-Y65FGY6: YOUR_SECRET_API_KEY</pre>
+<p>The long string above is the <strong>literal header name</strong>; the secret belongs in its value. No request body, query parameters, Bearer token or website-login cookie is required. The API key must remain on the ecommerce backend, outside public scripts and source control.</p>
+<p>Local development URL: <code>https://localhost:44319/api/ecommerce/stock</code>. On another computer, <code>localhost</code> refers to that computer—not the POS server. Use the published domain for website integration.</p>
+<h2>3. Read the successful response</h2><pre>{
+  &quot;items&quot;: [
+    {&quot;sku&quot;:&quot;SHOP-SKU-001&quot;, &quot;item_name&quot;:&quot;AL AMAL MIXS 1000G&quot;,
+     &quot;item_name_arabic&quot;:&quot;خلطة الامل 1000جم&quot;, &quot;available_quantity&quot;:195.000},
+    {&quot;sku&quot;:&quot;SHOP-SKU-002&quot;, &quot;item_name&quot;:&quot;HAIR OIL100ML&quot;,
+     &quot;item_name_arabic&quot;:&quot;زيت الشعر 100مل&quot;, &quot;available_quantity&quot;:0.000}
+  ]
+}</pre><p class="muted">Illustrative response. SKU labels and quantities depend on the configured mappings and current database stock.</p>
+<table><tr><th>Field</th><th>Meaning</th></tr><tr><td>sku</td><td>Match this identifier to an existing ecommerce product; do not match by display name.</td></tr><tr><td>item_name / item_name_arabic</td><td>Saved English/Arabic item names. A missing name may be returned as an empty string.</td></tr><tr><td>available_quantity</td><td>JSON number with up to three decimal places. Zero means no available stock; negative quantities can occur. This is not the store's base-unit balance unless the mapping uses that unit.</td></tr></table>
+<div class="page2"><h2>4. Backend example in PHP</h2><p>Requires PHP 7.3+ and cURL. Store <code>POS_STOCK_BASE_URL</code> and <code>POS_STOCK_API_KEY</code> securely on the ecommerce server. Adapt the final update to your platform (WooCommerce, Shopify or custom).</p><pre>&lt;?php // Run on your ecommerce server, never in browser JavaScript.
+$url = rtrim(getenv(&#x27;POS_STOCK_BASE_URL&#x27;), &#x27;/&#x27;) . &#x27;/api/ecommerce/stock&#x27;;
+$ch = curl_init($url);
+curl_setopt_array($ch, [
+    CURLOPT_RETURNTRANSFER =&gt; true,
+    CURLOPT_FOLLOWLOCATION =&gt; false,
+    CURLOPT_CONNECTTIMEOUT =&gt; 5,
+    CURLOPT_TIMEOUT =&gt; 40,
+    CURLOPT_HTTPHEADER =&gt; [
+        &#x27;Accept: application/json&#x27;,
+        &#x27;AS5678-WER5679-FRTY45678-Y65FGY6: &#x27; . getenv(&#x27;POS_STOCK_API_KEY&#x27;)
+    ]
+]);
+$body = curl_exec($ch);
+$status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+curl_close($ch);
+if ($body === false || $status !== 200) {
+    throw new RuntimeException(&#x27;POS stock sync failed: HTTP &#x27; . $status);
+}
+$data = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
+if (!isset($data[&#x27;items&#x27;]) || !is_array($data[&#x27;items&#x27;]) || count($data[&#x27;items&#x27;]) !== 2) {
+    throw new RuntimeException(&#x27;Unexpected POS stock response&#x27;);
+}
+foreach ($data[&#x27;items&#x27;] as $item) {
+    if (!isset($item[&#x27;sku&#x27;], $item[&#x27;available_quantity&#x27;]) ||
+        !is_string($item[&#x27;sku&#x27;]) || !is_numeric($item[&#x27;available_quantity&#x27;])) {
+        throw new RuntimeException(&#x27;Invalid POS stock item&#x27;);
+    }
+    // Find your existing product by $item[&#x27;sku&#x27;], then update its stock
+    // with $item[&#x27;available_quantity&#x27;] using your platform&#x27;s supported API.
+}</pre>
+<h2>5. Sync and failure handling</h2><ul><li>Fetch on a backend schedule agreed with the POS administrator; a starting interval is every 1–5 minutes. Store the last successful sync time.</li><li>Validate the full response before updating products. Decide how the website handles fractional/negative stock and stale data. Do not silently round CTN quantities to PCS.</li><li>For a failed request, retain the previous stock snapshot and mark it stale; do not replace stock with zero. Retry transient failures with backoff rather than a tight loop.</li><li>Recheck stock before accepting an order, but remember that this endpoint does not reserve stock or prevent simultaneous POS sales.</li></ul>
+<table><tr><th>Result</th><th>Action</th></tr><tr><td>200 + items</td><td>Validate and sync the two mapped products.</td></tr><tr><td>401 unauthorized</td><td>Missing/wrong key, or server key not configured with at least 32 characters.</td></tr><tr><td>302 redirect</td><td>Known current behavior: OWIN may convert unauthorized responses into a login redirect. Treat as authentication failure; disable automatic redirect following.</td></tr><tr><td>503 not_configured</td><td>Ask the POS administrator to check store, the two SKU/barcode/UOM mappings and mapping uniqueness.</td></tr><tr><td>503 temporarily_unavailable</td><td>Temporary server/database failure; retry later and contact the POS administrator if persistent.</td></tr></table>
+<h2>6. POS administrator setup and Postman check</h2><p>Configure IIS-process environment variables: <code>MVCERP_ECOM_STOCK_API_KEY</code>, <code>MVCERP_ECOM_STOCK_STORE</code> and, for <code>ITEM1</code>/<code>ITEM2</code>, <code>MVCERP_ECOM_STOCK_ITEM1_SKU</code>, <code>_BARCODE</code>, <code>_UOM</code> (repeat with <code>ITEM2</code>). Restart the relevant IIS process after changing its environment. Do not use the temporary <code>LOCAL-TEST-ITEM-*</code> identifiers as production SKUs.</p>
+<p>In Postman: select <strong>GET</strong>, enter the endpoint, choose <strong>No Auth</strong>, add the two headers above and click <strong>Send</strong>. Keep automatic redirects off. A localhost certificate exception may be used for development only; production must use a valid trusted HTTPS certificate.</p>
+</div></body></html>

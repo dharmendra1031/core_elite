@@ -1,0 +1,142 @@
+﻿@using System
+@using System.Linq
+@using System.Collections.Generic
+@{
+    ViewBag.Title = "Day Closing Report";
+    var ar = Convert.ToString(Session["lang"] ?? "en").StartsWith("ar", StringComparison.OrdinalIgnoreCase);
+    var isAdmin = Convert.ToBoolean(ViewBag.IsAdmin);
+    var storeCode = Convert.ToString(ViewBag.StoreCode ?? "");
+    var stores = (ViewBag.Stores as IEnumerable<SelectListItem> ?? Enumerable.Empty<SelectListItem>()).ToList();
+    var storeData = stores.Select(x => new {
+        code = x.Value,
+        name = x.Text
+    }).ToList();
+    var selectedStore = storeData.FirstOrDefault(x => x.code == storeCode);
+}
+<div class="container pt-5">
+    <div class="card mt-4 shadow" dir="@(ar ? "rtl" : "ltr")">
+        <div class="card-header bg-secondary text-white"><h4 class="mb-0">@(ar ? "تقرير الإغلاق اليومي" : "Day Closing Report")</h4></div>
+        @using (Html.BeginForm("DayClosingReceipt", "Report", FormMethod.Post, new { target = "_blank", id = "dayClosingReceiptForm", autocomplete = "off" })) {
+            @Html.AntiForgeryToken()
+            <div class="card-body">
+                <div class="row">
+                    <div class="col-md-2 px-1">
+                        <label class="col-form-label col-form-label-sm font-weight-bold pb-0" for="dayCloseStoreCode">@(ar ? "رمز المتجر" : "Store Code")</label>
+                        <select id="dayCloseStoreCode" name="storeCode" class="form-control form-control-sm @(isAdmin ? "focusOnEnter" : "bg-light")" @(isAdmin ? "" : "disabled=disabled") required>
+                            @foreach (var item in stores) {
+                                <option value="@item.Value" @(item.Value == storeCode ? "selected=selected" : "")>@item.Value</option>
+                            }
+                        </select>
+                        @if (!isAdmin) { <input type="hidden" name="storeCode" value="@storeCode" /> }
+                    </div>
+                    <div class="col-md-4 px-1">
+                        <label class="col-form-label col-form-label-sm font-weight-bold pb-0" for="dayCloseStoreName">@(ar ? "اسم المتجر" : "Store Name")</label>
+                        <input id="dayCloseStoreName" type="text" class="form-control form-control-sm bg-light" value="@(selectedStore == null ? "" : selectedStore.name)" readonly="readonly" />
+                    </div>
+                    <div class="col-md-3 px-1">
+                        <label class="col-form-label col-form-label-sm font-weight-bold pb-0" for="dayCloseDate">@(ar ? "التاريخ" : "Date")</label>
+                        <div class="input-group">
+                            <input type="text" id="dayCloseDate" name="reportDate" class="form-control form-control-sm datepicker" value="@ViewBag.Today" placeholder="dd-MM-yyyy" autocomplete="off" required />
+                            <div class="input-group-append"><button type="button" id="dayCloseCalendar" class="btn btn-sm btn-outline-secondary" title="Calendar"><span class="material-icons" style="font-size:18px">date_range</span></button></div>
+                        </div>
+                    </div>
+                    <div class="col-md-3 px-1">
+                        <label class="col-form-label col-form-label-sm font-weight-bold pb-0" for="dayClosePos">@(ar ? "نقطة البيع (0 = الكل)" : "POS (0 = All)")</label>
+                        <input id="dayClosePos" type="number" name="posNo" value="0" min="0" max="32767" class="form-control form-control-sm" />
+                    </div>
+                </div>
+                <div class="row mt-3">
+                    <div class="col-md-6 px-1">
+                        <label class="col-form-label col-form-label-sm font-weight-bold pb-0">@(ar ? "نوع التقرير" : "Report Type")</label>
+                        <div class="pt-1">
+                            <label class="mr-4 ml-2"><input type="radio" name="reportType" value="receipt" checked="checked" /> @(ar ? "إيصال" : "Receipt")</label>
+                            <label><input type="radio" name="reportType" value="a4" /> A4</label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="card-footer bg-secondary text-right">
+                <span id="dayCloseStatus" role="status" aria-live="polite" style="display:none;color:white;margin-right:12px"><span class="spinner-border spinner-border-sm" aria-hidden="true" style="display:inline-block;width:15px;height:15px;border:2px solid #eee;border-right-color:transparent;border-radius:50%;animation:dayCloseSpin .7s linear infinite"></span> @(ar ? "جاري إنشاء التقرير..." : "Generating report...")</span>
+                <button class="btn btn-outline-light btn-sm" id="dayCloseOpenReceipt" type="button" style="display:none;margin-right:8px">@(ar ? "فتح الإيصال" : "Open Receipt / Print Again")</button>
+                <button id="dayClosePrint" class="btn btn-success" type="submit">@(ar ? "طباعة" : "Print")</button>
+            </div>
+        }
+    </div>
+    <iframe name="dayClosingReceiptPrintFrame" id="dayClosingReceiptPrintFrame" title="Receipt printing" style="position:absolute;width:1px;height:1px;border:0;opacity:0;pointer-events:none;overflow:hidden" aria-hidden="true"></iframe>
+</div>
+<style>
+    @@keyframes dayCloseSpin {
+        to {
+            transform: rotate(360deg);
+        }
+    }
+</style>
+@section scripts {
+<script>
+$(function(){
+  var stores = @Html.Raw(System.Web.Helpers.Json.Encode(storeData));
+  function updateStoreName(){
+    var code = $('#dayCloseStoreCode').val();
+    var selected = stores.filter(function(x){ return x.code === code; })[0];
+    $('#dayCloseStoreName').val(selected ? selected.name : '');
+  }
+  $('#dayCloseStoreCode').on('change',updateStoreName);
+  updateStoreName();
+  $('#dayCloseDate').datepicker({format:'dd-mm-yyyy',language:'en',rtl:false,autoclose:true,todayHighlight:true,forceParse:false,endDate:new Date(),showOnFocus:false});
+  $('#dayCloseDate, #dayCloseCalendar').on('click',function(){ $('#dayCloseDate').datepicker('show'); });
+
+  var form = document.getElementById('dayClosingReceiptForm');
+  var frame = document.getElementById('dayClosingReceiptPrintFrame');
+  var busy = false;
+  var loadTimeout = null;
+  function setLoading(on) {
+    busy = on;
+    $('#dayClosePrint').prop('disabled', on);
+    $('#dayCloseStatus').toggle(on);
+  }
+  function showFallback() {
+    setLoading(false);
+    $('#dayCloseOpenReceipt').show();
+  }
+  $('#dayCloseOpenReceipt').on('click', function() {
+    var old = form.target;
+    form.target = '_blank';
+    // Submit the exact filters as a fallback when the browser blocks iframe printing.
+    HTMLFormElement.prototype.submit.call(form);
+    form.target = old;
+  });
+  window.addEventListener('message', function(ev) {
+    if (ev.origin !== location.origin || ev.source !== frame.contentWindow) return;
+    var message = ev.data || {};
+    if (message.source !== 'mvcDayClosingReceipt') return;
+    if (loadTimeout) { clearTimeout(loadTimeout); loadTimeout = null; }
+    if (message.status === 'ready' || message.status === 'printed') showFallback();
+    if (message.status === 'print-error') {
+      showFallback();
+      alert('Automatic receipt printing was blocked. Use Open Receipt / Print Again.');
+    }
+  });
+  $('#dayClosingReceiptForm').on('submit', function(e) {
+    if (busy) { e.preventDefault(); return; }
+    var s=$('#dayCloseDate').val(),m=/^(\d{2})-(\d{2})-(\d{4})$/.exec(s);
+    var d=m?new Date(+m[3],+m[2]-1,+m[1]):null;
+    if(!d||d.getDate()!=+m[1]||d.getMonth()!=+m[2]-1||d.getFullYear()!=+m[3]||d>new Date()) {
+      e.preventDefault();alert('Enter a valid date in dd-MM-yyyy format.');return;
+    }
+    var receipt = $('input[name=reportType]:checked').val() === 'receipt';
+    this.target = receipt ? 'dayClosingReceiptPrintFrame' : '_blank';
+    $('#dayCloseOpenReceipt').hide();
+    setLoading(true);
+    if (loadTimeout) clearTimeout(loadTimeout);
+    // For receipt, the RDLC-rendered HTML frame posts "ready" after all images are loaded.
+    // For A4, the browser creates a new tab, so keep its existing behavior and reset the UI.
+    loadTimeout = setTimeout(function(){
+      if (receipt) {
+        showFallback();
+        alert('Receipt did not open automatically. Use Open Receipt / Print Again.');
+      } else { setLoading(false); }
+    }, receipt ? 20000 : 1500);
+  });
+});
+</script>
+}

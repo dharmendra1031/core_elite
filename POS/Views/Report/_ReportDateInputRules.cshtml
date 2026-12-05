@@ -1,0 +1,49 @@
+﻿@* Input filtering only. Existing report-specific date/range validation is preserved. *@
+<script>
+(function (window, $) {
+    'use strict';
+    if (window.POSReportDateInputRules) return;
+    function attach(inputs) {
+        $(inputs).each(function () {
+            var input = this, $input = $(this);
+            if ($input.data('dateInputRulesReady')) return;
+            $input.data('dateInputRulesReady', true);
+            $input.attr({ maxlength: '10', pattern: '[0-9]{2}-[0-9]{2}-[0-9]{4}',
+                spellcheck: 'false', autocapitalize: 'off' });
+            $input.on('keydown.reportDateInput', function (event) {
+                // Preserve navigation, editing, calendar arrows and copy/paste shortcuts.
+                if (event.ctrlKey || event.metaKey || event.isComposing) return;
+                if (event.key && event.key.length === 1 && !/^[0-9-]$/.test(event.key))
+                    event.preventDefault();
+            }).on('beforeinput.reportDateInput', function (event) {
+                var original = event.originalEvent || event;
+                if (original.data && /[^0-9-]/.test(original.data)) {
+                    event.preventDefault(); event.stopImmediatePropagation();
+                }
+            }).on('paste.reportDateInput', function (event) {
+                var original = event.originalEvent || event;
+                if (!original.clipboardData) return;
+                var text = original.clipboardData.getData('text');
+                // Handle paste before the datepicker's permissive parser can rewrite it.
+                event.preventDefault(); event.stopImmediatePropagation();
+                if (/[^0-9-]/.test(text)) return;
+                var start = input.selectionStart, end = input.selectionEnd;
+                if (input.value.length - (end - start) + text.length > 10) return;
+                input.setRangeText(text, start, end, 'end');
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+            }).on('input.reportDateInput compositionend.reportDateInput', function () {
+                // Covers mobile input, autofill and drag/drop paths that skip keydown.
+                var clean = input.value.replace(/[^0-9-]/g, '').slice(0, 10);
+                if (input.value !== clean) {
+                    var caret = input.selectionStart;
+                    var beforeCaret = input.value.slice(0, caret).replace(/[^0-9-]/g, '').length;
+                    input.value = clean;
+                    if (caret !== null) input.setSelectionRange(Math.min(beforeCaret, clean.length), Math.min(beforeCaret, clean.length));
+                }
+            });
+        });
+    }
+    window.POSReportDateInputRules = { attach: attach };
+    $(function () { attach($('.report-gregorian-date, #itemSellingForm #DateFrom, #itemSellingForm #DateTo')); });
+})(window, jQuery);
+</script>

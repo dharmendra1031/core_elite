@@ -1,0 +1,50 @@
+﻿/* Touch POS payment and invoice format chooser only. */
+.invoice-format-content {
+    border-radius: 14px;
+    overflow: hidden;
+}
+
+.invoice-format-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+}
+
+.invoice-format-btn {
+    min-height: 118px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    border-radius: 12px;
+    white-space: normal;
+}
+
+    .invoice-format-btn .invoice-format-icon {
+        font-size: 34px;
+        line-height: 1;
+    }
+
+    .invoice-format-btn b {
+        font-size: 17px;
+    }
+
+    .invoice-format-btn small {
+        display: block;
+        font-size: 13px;
+        opacity: .9;
+    }
+
+#split-card-amount[readonly] {
+    background: #eef5ff !important;
+    color: #0b4f8a;
+    font-weight: 700;
+    cursor: default;
+}
+
+@media (max-width: 520px) {
+    .invoice-format-actions {
+        grid-template-columns: 1fr;
+    }
+}

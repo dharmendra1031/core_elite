@@ -1,0 +1,258 @@
+﻿/*.purchase-wrapper {
+    height: 60vh;
+    overflow: auto;
+    position: relative;
+}*/
+
+/* table ko normal table hi rehne do */
+/*#PurchaseTable {
+    min-width: 1450px;
+    width: max-content;
+    border-collapse: separate;
+    border-spacing: 0;
+    table-layout: fixed;
+}*/
+
+    /* ye zaroori hai: thead/tbody/tfoot ko display block/table mat karo */
+    /*#PurchaseTable thead,
+    #PurchaseTable tbody,
+    #PurchaseTable tfoot,
+    #PurchaseTable tr {
+        display: revert;
+    }*/
+
+        /* sticky header */
+        /*#PurchaseTable thead th {
+            position: sticky;
+            top: 0;
+            z-index: 50;
+            background: #6c757d !important;
+            color: #fff !important;
+            text-align: center;
+            vertical-align: middle;
+            white-space: nowrap;
+        }*/
+
+        /* sticky footer */
+        /*#PurchaseTable tfoot td {
+            position: sticky;
+            bottom: 0;
+            z-index: 45;
+            background: #f8f9fa !important;
+            white-space: nowrap;
+        }*/
+
+
+
+        /*#PurchaseTable tfoot td {
+            position: sticky;
+            bottom: 0;
+            z-index: 45;
+            background: #f8f9fa !important;
+            vertical-align: middle;
+        }*/
+
+
+    /* inputs */
+    /*.pos-grid input,
+    #PurchaseTable input {
+        font-weight: 600;
+        font-size: 16px;
+        text-align: center;
+    }*/
+
+    /* first column optional sticky SNo */
+   /* #PurchaseTable th:first-child,
+    #PurchaseTable td:first-child {
+        position: sticky;
+        left: 0;
+        z-index: 30;
+        background: #fff;
+    }*/
+
+
+
+
+    /*#PurchaseTable tfoot td:first-child {
+        position: sticky;
+        bottom: 0;
+        left: auto !important;
+        z-index: 45;
+        background: #f8f9fa !important;
+    }
+
+
+    #PurchaseTable tfoot .footer-net-label {
+        text-align: right;
+        padding-right: 12px !important;
+    }
+
+
+    #PurchaseTable tfoot input {
+        height: 34px;
+        font-size: 15px;
+        font-weight: 700;
+        text-align: right !important;
+        background: #e9ecef;
+    }
+    #PurchaseTable thead th:first-child {
+        z-index: 60;
+        background: #6c757d !important;
+    }
+
+    #PurchaseTable tfoot td:first-child {
+        z-index: 55;
+        background: #f8f9fa !important;
+    }*/
+
+
+
+/* ================================
+   PURCHASE GRID FINAL CSS
+   ================================ */
+
+.purchase-wrapper,
+.purchase-grid-scroll {
+    height: 60vh;
+    max-height: 60vh;
+    overflow: auto;
+    overflow-x: auto;
+    overflow-y: auto;
+    position: relative;
+    background: #fff;
+}
+
+/* Table ko normal table hi rehne do */
+#PurchaseTable {
+    min-width: 1450px;
+    width: max-content;
+    border-collapse: separate;
+    border-spacing: 0;
+    table-layout: fixed;
+    margin: 0 !important;
+}
+
+    /* Important: thead/tbody/tfoot ko block/table mat karo */
+    #PurchaseTable thead,
+    #PurchaseTable tbody,
+    #PurchaseTable tfoot,
+    #PurchaseTable tr {
+        display: revert;
+    }
+
+    /* Common cell setting */
+    #PurchaseTable th,
+    #PurchaseTable td {
+        box-sizing: border-box;
+        white-space: nowrap;
+        vertical-align: middle;
+    }
+
+    /* Sticky Header */
+    #PurchaseTable thead th {
+        position: sticky;
+        top: 0;
+        z-index: 50;
+        background: #6c757d !important;
+        color: #fff !important;
+        text-align: center;
+        vertical-align: middle;
+        white-space: nowrap;
+        font-weight: 700;
+    }
+
+        /* Header first cell */
+        #PurchaseTable thead th:first-child {
+            z-index: 60;
+            background: #6c757d !important;
+        }
+
+    /* Table body cells */
+    #PurchaseTable tbody td {
+        background: #fff;
+    }
+
+    /* All grid inputs */
+    .pos-grid input,
+    #PurchaseTable input {
+        font-weight: 600;
+        font-size: 16px;
+        text-align: center;
+        height: 34px;
+    }
+
+        /* Readonly inputs look */
+        #PurchaseTable input[readonly] {
+            background: #e9ecef;
+            cursor: default;
+        }
+
+    /* Sticky Footer */
+    #PurchaseTable tfoot td {
+        position: sticky;
+        bottom: 0;
+        z-index: 45;
+        background: #f8f9fa !important;
+        vertical-align: middle;
+        white-space: nowrap;
+    }
+
+        /* Footer first cell ko left sticky nahi karna */
+        #PurchaseTable tfoot td:first-child {
+            position: sticky;
+            bottom: 0;
+            left: auto !important;
+            z-index: 55;
+            background: #f8f9fa !important;
+        }
+
+    /* Footer label */
+    #PurchaseTable tfoot .footer-net-label {
+        text-align: right !important;
+        padding-right: 12px !important;
+        background: #f8f9fa !important;
+    }
+
+    /* Footer total inputs */
+    #PurchaseTable tfoot input {
+        height: 34px;
+        font-size: 15px;
+        font-weight: 700;
+        text-align: right !important;
+        background: #e9ecef !important;
+    }
+
+    /* Selected row */
+    #PurchaseTable tbody tr.table-warning td,
+    #PurchaseTable tbody tr.table-warning input {
+        background-color: #fff3cd !important;
+    }
+
+    /* Remove old sticky first column effect */
+    #PurchaseTable th:first-child,
+    #PurchaseTable td:first-child {
+        left: auto;
+    }
+
+    /* Bootstrap table spacing fix */
+    #PurchaseTable.table > :not(caption) > * > * {
+        padding: 0.25rem;
+    }
+
+/* Horizontal scrollbar safe area */
+.purchase-wrapper::-webkit-scrollbar,
+.purchase-grid-scroll::-webkit-scrollbar {
+    height: 10px;
+    width: 10px;
+}
+
+.purchase-wrapper::-webkit-scrollbar-thumb,
+.purchase-grid-scroll::-webkit-scrollbar-thumb {
+    background: #888;
+    border-radius: 4px;
+}
+
+.purchase-wrapper::-webkit-scrollbar-track,
+.purchase-grid-scroll::-webkit-scrollbar-track {
+    background: #f1f1f1;
+}

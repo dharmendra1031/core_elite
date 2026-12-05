@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<edmx:Edmx Version="3.0" xmlns:edmx="http://schemas.microsoft.com/ado/2009/11/edmx">
+ <!-- EF Designer content (DO NOT EDIT MANUALLY BELOW HERE) -->
+  <edmx:Designer xmlns="http://schemas.microsoft.com/ado/2009/11/edmx">
+    <!-- Diagram content (shape and connector positions) -->
+    <edmx:Diagrams>
+      <Diagram DiagramId="904cef69473e4faa9bf1680ac01cb88a" Name="Diagram1" ZoomLevel="68">
+        <EntityTypeShape EntityType="POSDBMModel.POS_AdminLog" Width="1.5" PointX="0.75" PointY="0.75" IsExpanded="true" />
+        <EntityTypeShape EntityType="POSDBMModel.POS_AppCompany" Width="1.5" PointX="2.75" PointY="0.75" IsExpanded="true" />
+        <EntityTypeShape EntityType="POSDBMModel.POS_AppSetup" Width="1.5" PointX="4.75" PointY="0.75" IsExpanded="true" />
+        <EntityTypeShape EntityType="POSDBMModel.POS_CashdrawerDetails" Width="1.5" PointX="6.75" PointY="0.75" IsExpanded="true" />
+        <EntityTypeShape EntityType="POSDBMModel.POS_DayMast" Width="1.5" PointX="0.75" PointY="6.75" IsExpanded="true" />
+        <EntityTypeShape EntityType="POSDBMModel.POS_DaySummary" Width="1.5" PointX="6.75" PointY="4.75" IsExpanded="true" />
+        <EntityTypeShape EntityType="POSDBMModel.POS_DayTran" Width="1.5" PointX="8.75" PointY="0.75" IsExpanded="true" />
+        <EntityTypeShape EntityType="POSDBMModel.POS_ITEM" Width="1.5" PointX="10.75" PointY="0.75" IsExpanded="true" />
+        <EntityTypeShape EntityType="POSDBMModel.POS_lebor" Width="1.5" PointX="10.625" PointY="7.375" IsExpanded="true" />
+        <EntityTypeShape EntityType="POSDBMModel.POS_leborSales" Width="1.5" PointX="10.75" PointY="9.75" IsExpanded="true" />
+        <EntityTypeShape EntityType="POSDBMModel.POS_SalesManSales" Width="1.5" PointX="12.75" PointY="0.75" IsExpanded="true" />
+        <EntityTypeShape EntityType="POSDBMModel.POS_SalesX" Width="1.5" PointX="12.75" PointY="6.75" IsExpanded="true" />
+        <EntityTypeShape EntityType="POSDBMModel.POS_ShareHolder" Width="1.5" PointX="12.75" PointY="12.75" IsExpanded="true" />
+        <EntityTypeShape EntityType="POSDBMModel.POS_Stores_definition" Width="1.5" PointX="14.75" PointY="0.75" IsExpanded="true" />
+        <EntityTypeShape EntityType="POSDBMModel.POS_Suppliers" Width="1.5" PointX="14.75" PointY="3.75" IsExpanded="true" />
+        <EntityTypeShape EntityType="POSDBMModel.POS_TempDayTranDel" Width="1.5" PointX="14.75" PointY="14.75" IsExpanded="true" />
+        <EntityTypeShape EntityType="POSDBMModel.POS_UOM" Width="1.5" PointX="0.75" PointY="15.75" IsExpanded="true" />
+        <EntityTypeShape EntityType="POSDBMModel.POS_Userlog" Width="1.5" PointX="10.75" PointY="15.75" IsExpanded="true" />
+        <EntityTypeShape EntityType="POSDBMModel.POS_Users" Width="1.5" PointX="16.75" PointY="0.75" IsExpanded="true" />
+        <EntityTypeShape EntityType="POSDBMModel.POS_XReading" Width="1.5" PointX="16.75" PointY="6.75" IsExpanded="true" />
+        <EntityTypeShape EntityType="POSDBMModel.pos_CountCashdrawer" Width="1.5" PointX="6.75" PointY="16.75" IsExpanded="true" />
+        <EntityTypeShape EntityType="POSDBMModel.POS_CountInvCancel" Width="1.5" PointX="16.75" PointY="14.75" IsExpanded="true" />
+        <EntityTypeShape EntityType="POSDBMModel.POS_HoldInvoice" Width="1.5" PointX="8.625" PointY="9.25" />
+        <EntityTypeShape EntityType="POSDBMModel.POS_TempDayTran" Width="1.5" PointX="17.375" PointY="18.75" />
+        <EntityTypeShape EntityType="POSDBMModel.POS_leborTran" Width="1.5" PointX="3.375" PointY="17.75" />
+        <EntityTypeShape EntityType="POSDBMModel.AspNetRole" Width="1.5" PointX="22.375" PointY="0.75" />
+        <EntityTypeShape EntityType="POSDBMModel.AspNetUserClaim" Width="1.5" PointX="21.625" PointY="3.25" />
+        <EntityTypeShape EntityType="POSDBMModel.AspNetUserLogin" Width="1.5" PointX="21.625" PointY="8.75" />
+        <EntityTypeShape EntityType="POSDBMModel.AspNetUserRole" Width="1.5" PointX="24.625" PointY="4.5" />
+        <EntityTypeShape EntityType="POSDBMModel.AspNetUser" Width="1.5" PointX="19.375" PointY="2.125" />
+        <EntityTypeShape EntityType="POSDBMModel.POS_GROUP" Width="1.5" PointX="5.375" PointY="20.5" />
+        <EntityTypeShape EntityType="POSDBMModel.POS_SubGroup" Width="1.5" PointX="7.375" PointY="20.5" />
+        <AssociationConnector Association="POSDBMModel.FK_dbo_AspNetUserRoles_dbo_AspNetRoles_RoleId" />
+        <AssociationConnector Association="POSDBMModel.FK_dbo_AspNetUserClaims_dbo_AspNetUsers_UserId" />
+        <AssociationConnector Association="POSDBMModel.FK_dbo_AspNetUserLogins_dbo_AspNetUsers_UserId" />
+        <AssociationConnector Association="POSDBMModel.FK_dbo_AspNetUserRoles_dbo_AspNetUsers_UserId" />
+        <EntityTypeShape EntityType="POSDBMModel.POS_LoginInfo" Width="1.5" PointX="0.75" PointY="18.75" />
+        <EntityTypeShape EntityType="POSDBMModel.LicenseKey" Width="1.5" PointX="11.75" PointY="20.75" />
+        <EntityTypeShape EntityType="POSDBMModel.POS_Supplier" Width="1.5" PointX="0.75" PointY="21.75" />
+        <EntityTypeShape EntityType="POSDBMModel.LicenseActivation" Width="1.5" PointX="21.375" PointY="11.75" />
+        <EntityTypeShape EntityType="POSDBMModel.POS_ItemPacking" Width="1.5" PointX="21.375" PointY="14.75" />
+        <EntityTypeShape EntityType="POSDBMModel.POS_ITEMBack" Width="1.5" PointX="21.375" PointY="19.75" />
+        <EntityTypeShape EntityType="POSDBMModel.POS_Purchase" Width="1.5" PointX="3.375" PointY="23.75" />
+        <EntityTypeShape EntityType="POSDBMModel.POS_PurchaseHD" Width="1.5" PointX="23.375" PointY="11.75" />
+        <EntityTypeShape EntityType="POSDBMModel.POS_Stock" Width="1.5" PointX="14.375" PointY="23.75" />
+      </Diagram>
+    </edmx:Diagrams>
+  </edmx:Designer>
+</edmx:Edmx>

@@ -1,0 +1,116 @@
+﻿@model POS.Models.PaymentWiseReportViewModel
+@using System.Linq
+@using System.Globalization
+@{
+    ViewBag.Title = "Payment Wise Report";
+    var arabic = Convert.ToString(Session["lang"] ?? "en").StartsWith("ar", StringComparison.OrdinalIgnoreCase);
+    Func<string, string, string> text = (en, ar) => arabic ? ar : en;
+    var stores = Model.Stores.Select(store => new {
+        code = store.Value,
+        name = store.Text.Contains(" — ") ? store.Text.Substring(store.Text.IndexOf(" — ") + 3) : store.Text
+    }).ToList();
+    var selectedStore = stores.FirstOrDefault(store => store.code == Model.StoreCode);
+}
+<style>
+    #itemSellingForm .datepicker { direction: ltr; text-align: left; }
+</style>
+<div class="container pt-5">
+    @using (Html.BeginForm("PaymentWiseReport", "Report", FormMethod.Post, new { target = "_blank", id = "itemSellingForm" }))
+    {
+        <div class="card mt-4 shadow @(arabic ? "text-right" : "")" dir="@(arabic ? "rtl" : "ltr")">
+            <div class="card-header bg-secondary text-white">
+                <h4>@text("Payment Wise Report", "تقرير طرق الدفع")</h4>
+            </div>
+            <div class="card-body">
+                @Html.AntiForgeryToken()
+                @Html.ValidationSummary(false, "", new { @class = "text-danger", role = "alert" })
+                <div class="row">
+                    <div class="col-md-2 px-1">
+                        <label for="StoreCode" class="col-form-label col-form-label-sm font-weight-bold pb-0">@text("Store Code", "رمز المتجر")</label>
+                        @if (Model.IsAdmin) {
+                            @Html.DropDownListFor(m => m.StoreCode, new SelectList(Model.Stores, "Value", "Value"), text("Select store", "اختر المتجر"), new { @class = "form-control form-control-sm focusOnEnter", required = "required" })
+                        } else {
+                            @Html.DropDownListFor(m => m.StoreCode, new SelectList(Model.Stores, "Value", "Value"), new { @class = "form-control form-control-sm bg-light", disabled = "disabled" })
+                        }
+                    </div>
+                    <div class="col-md-4 px-1">
+                        <label for="sellingStoreName" class="col-form-label col-form-label-sm font-weight-bold pb-0">@text("Store Name", "اسم المتجر")</label>
+                        <input id="sellingStoreName" type="text" value="@(selectedStore == null ? "" : selectedStore.name)" class="form-control form-control-sm bg-light" readonly="readonly" />
+                    </div>
+                    <div class="col-md-3 px-1">
+                        <label for="DateFrom" class="col-form-label col-form-label-sm font-weight-bold pb-0">@text("Date From", "من تاريخ")</label>
+                        @Html.TextBox("DateFrom", Model.DateFrom.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture), new { type = "text", placeholder = "dd-MM-yyyy", autocomplete = "off", dir = "ltr", lang = "en", required = "required", @class = "form-control form-control-sm focusOnEnter" })
+                    </div>
+                    <div class="col-md-3 px-1">
+                        <label for="DateTo" class="col-form-label col-form-label-sm font-weight-bold pb-0">@text("To Date", "إلى تاريخ")</label>
+                        @Html.TextBox("DateTo", Model.DateTo.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture), new { type = "text", placeholder = "dd-MM-yyyy", autocomplete = "off", dir = "ltr", lang = "en", required = "required", @class = "form-control form-control-sm focusOnEnter" })
+                    </div>
+                </div>
+                <div class="row mt-3">
+                    <div class="col-md-4 px-1"><label class="col-form-label col-form-label-sm font-weight-bold">@text("Report Type", "نوع التقرير")</label>
+                    @Html.DropDownListFor(m=>m.ReportType,new[]{new SelectListItem{Value="summary",Text=text("Summary","ملخص")},new SelectListItem{Value="detail",Text=text("Detail","تفصيلي")}},new { @class="form-control form-control-sm" })</div>
+                    <div class="col-md-4 px-1"><label class="col-form-label col-form-label-sm font-weight-bold">@text("Payment Mode", "طريقة الدفع")</label>
+                    @Html.DropDownListFor(m=>m.PaymentMode,new[]{new SelectListItem{Value="",Text=text("All","الكل")},new SelectListItem{Value="CASH",Text=text("Cash","نقدي")},new SelectListItem{Value="KNET",Text=text("Knet","كي نت")},new SelectListItem{Value="SPLIT",Text=text("Split","دفع مختلط")},new SelectListItem{Value="LINK",Text=text("LINK","رابط")}},new { @class="form-control form-control-sm" })</div>
+                    <div class="col-md-4 px-1"><label class="col-form-label col-form-label-sm font-weight-bold">@text("POS (0 = All)","نقطة البيع (0 = الكل)")</label>@Html.TextBoxFor(m=>m.PosNo,new{ type="number",min="0",max="32767",@class="form-control form-control-sm" })</div>
+                </div>
+                @*<p class="small text-muted mt-3">@text("Cancelled invoices are excluded. Returns retain their signed amounts. Split portions appear under Cash and Knet; Total is counted once. Difference flags saved invoice amounts that do not reconcile with payment columns.", "تُستبعد الفواتير الملغاة. تُعرض المرتجعات بإشارتها. يُوزع الدفع المختلط بين النقد وكي نت ويُحتسب الإجمالي مرة واحدة. الفرق يوضح المبالغ غير المتطابقة.")</p>*@
+            </div>
+            <div class="card-footer bg-secondary justify-content-end d-flex py-1">
+                <a href="@Url.Action("PaymentWiseReport")" class="btn btn-sm btn-warning py-1 px-2 mr-2" title="@text("Refresh", "تحديث")" aria-label="@text("Refresh", "تحديث")">
+                    <span class="material-icons pt-2 px-2" style="font-size:30px;" aria-hidden="true">refresh</span>
+                </a>
+                <button type="submit" class="btn btn-sm btn-success py-1 px-2" title="@text("Print", "طباعة")" aria-label="@text("Print", "طباعة")">
+                    <span class="material-icons pt-2 px-2" style="font-size:30px;" aria-hidden="true">print</span>
+                </button>
+            </div>
+        </div>
+    }
+</div>
+@section scripts {
+    @Html.Partial("_ReportDateInputRules")
+    <script>
+        (function () {
+            // This Gregorian picker is independent of the browser's Arabic/Hijri locale.
+            $(function () {
+                $('#DateFrom, #DateTo').datepicker({
+                    format: 'dd-mm-yyyy', language: 'en', rtl: false, container: '#itemSellingForm', showOnFocus: false, endDate: new Date(),
+                    autoclose: true, todayHighlight: true, forceParse: false,
+                    startDate: '01-01-1753'
+                });
+                $('#DateFrom, #DateTo').each(function () {
+                    $(this).data('datepicker').picker.addClass('pos-report-calendar');
+                });
+            });
+            function parseGregorian(value) {
+                var parts = /^(\d{2})-(\d{2})-(\d{4})$/.exec(value);
+                if (!parts) return null;
+                var day = Number(parts[1]), month = Number(parts[2]), year = Number(parts[3]);
+                var date = new Date(Date.UTC(year, month - 1, day));
+                return year >= 1753 && year <= 9998 && date.getUTCFullYear() === year &&
+                    date.getUTCMonth() === month - 1 && date.getUTCDate() === day ? date : null;
+            }
+            var stores = @Html.Raw(System.Web.Helpers.Json.Encode(stores));
+            $('#DateFrom, #DateTo').on('click', function(){ $(this).datepicker('show'); });
+            var storeCode = document.getElementById('StoreCode');
+            function updateStoreName() {
+                var selected = stores.filter(function (store) { return store.code === storeCode.value; })[0];
+                document.getElementById('sellingStoreName').value = selected ? selected.name : '';
+            }
+            storeCode.addEventListener('change', updateStoreName);
+            updateStoreName();
+            document.getElementById('itemSellingForm').addEventListener('submit', function (event) {
+                var start = document.getElementById('DateFrom'), end = document.getElementById('DateTo');
+                var startDate = parseGregorian(start.value), endDate = parseGregorian(end.value);
+                var invalidDate = @Html.Raw(System.Web.Helpers.Json.Encode(text("Enter a valid Gregorian date in dd-MM-yyyy format.", "أدخل تاريخاً ميلادياً صحيحاً بصيغة dd-MM-yyyy.")));
+                start.setCustomValidity(startDate ? '' : invalidDate);
+                end.setCustomValidity(!endDate ? invalidDate : startDate && endDate < startDate ? @Html.Raw(System.Web.Helpers.Json.Encode(text("End date must be on or after start date.", "يجب أن يكون تاريخ النهاية بعد تاريخ البداية أو مساوياً له."))) : '');
+                if (!start.checkValidity()) { event.preventDefault(); start.reportValidity(); }
+                else if (!end.checkValidity()) { event.preventDefault(); end.reportValidity(); }
+            });
+            $('#DateFrom, #DateTo').on('input changeDate change', function () {
+                document.getElementById('DateFrom').setCustomValidity('');
+                document.getElementById('DateTo').setCustomValidity('');
+            });
+        })();
+    </script>
+}

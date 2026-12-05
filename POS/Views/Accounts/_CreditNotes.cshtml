@@ -1,0 +1,268 @@
+﻿@model POS.Models.AccountingPage
+@using POS.Controllers
+@using System.Collections.Generic
+@{
+    var companyId = Model.Company.Id;
+    var arabic = Convert.ToString(Session["lang"]).StartsWith("ar", StringComparison.OrdinalIgnoreCase);
+    Func<string,string,string> tr = (en, ar) => arabic ? ar : en;
+    var edit = Model.EditJournal;
+    var inv = System.Globalization.CultureInfo.InvariantCulture;
+    var typeNames = new Dictionary<string,string> { {"CreditNote","إشعار دائن"},{"Journal","قيد يومية"},{"Opening","افتتاحي"},{"Adjustment","تسوية"},{"Accrual","استحقاق"},{"Prepayment","دفعة مقدمة"},{"Depreciation","إهلاك"},{"Closing","إقفال"},{"Reversal","عكس"} };
+    Func<string,string> typeLabel = t => arabic && typeNames.ContainsKey(t) ? typeNames[t] : t;
+    Func<POS.Models.LedgerAccount,string> accountLabel = a => a.Code + " — " + a.NameEn + " / " + a.NameAr + " [" + a.Id + "]";
+    var initialLines = edit ? Model.Lines : new List<POS.Models.AccountingJournalLine> { new POS.Models.AccountingJournalLine(), new POS.Models.AccountingJournalLine() };
+    var ledgers = Model.Accounts.Where(a => a.IsActive && !a.IsGroup).ToList();
+    var customerIds = ViewData["CreditNoteCustomerIds"] as HashSet<int> ?? new HashSet<int>();
+    var supplierIds = ViewData["CreditNoteSupplierIds"] as HashSet<int> ?? new HashSet<int>();
+    var adjustmentIds = ViewData["DebitNoteAdjustmentIds"] as HashSet<int> ?? new HashSet<int>();
+    var partyType = edit && initialLines.Count > 0 && customerIds.Contains(initialLines[0].AccountId) ? "Customer" : edit && initialLines.Count > 0 && supplierIds.Contains(initialLines[0].AccountId) ? "Supplier" : "";
+    var invoiceReference = Convert.ToString(ViewData["CreditNoteReference"]);
+    var names = Model.Accounts.ToDictionary(a => a.Id, a => a.Code + " " + (arabic ? a.NameAr : a.NameEn));
+}
+
+<div id="journalVoucherSection">
+<style>
+    #journalVoucherSection { font-size: .9rem; }
+    #journalVoucherSection .accounts-form { padding: 8px; margin-bottom: 8px; }
+    #journalVoucherSection .form-group { margin-bottom: 6px; }
+    #journalVoucherSection .form-control { min-height: 30px; height: 32px; padding: 3px 7px; font-size: .9rem; }
+    #journalVoucherSection .btn { padding: 4px 10px; font-size: .85rem; min-height: 30px; }
+    #journalVoucherSection .table td, #journalVoucherSection .table th { padding: 4px 6px; }
+    #journalEntryForm .table-responsive { max-height: 36vh; overflow: auto; }
+    #journalEntryForm thead th { position: sticky; top: 0; z-index: 1; }
+    #journalEntryForm tfoot td, #journalEntryForm tfoot th { position: sticky; bottom: 0; background: #eaf4f7; }
+    #journalVoucherSection .jv-view-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+    #journalVoucherSection .jv-view-actions .btn { margin: 0 !important; }
+    #journalVoucherSection .jv-history { margin-top: 8px; }
+    #journalVoucherSection .jv-history summary { cursor: pointer; font-weight: 600; padding: 6px; }
+    #journalVoucherSection #jvMessage { margin: 4px 0; }
+    #journalEntryForm .accounts-voucher-table { min-width: 580px; }
+    #journalEntryForm .jv-ledger { min-width: 240px; }
+    #journalEntryForm .jv-debit, #journalEntryForm .jv-credit { min-width: 100px; text-align: end; }
+    #journalEntryForm tfoot { background: #eaf4f7; font-weight: 700; }
+    #journalEntryForm .jv-row-number { width: 45px; text-align: center; }
+</style>
+@if (Model.Journal != null && !edit)
+{
+    <div class="accounts-voucher-heading">
+        <div>
+            <h2 class="h5">@tr("Voucher", "السند") @(Model.Journal.VoucherNo ?? ("#" + Model.Journal.Id))</h2>
+            <p>@Model.Journal.JournalDate.ToString("dd-MM-yyyy") · @typeLabel(Model.Journal.VoucherType)</p>
+        </div>
+        <span class="accounts-status @(Model.Journal.IsPosted ? "is-positive" : "is-draft")">@(Model.Journal.IsPosted ? tr("Posted", "مرحل") : tr("Draft", "مسودة"))</span>
+    </div>
+    <p class="accounts-narration">@Model.Journal.Narration</p>
+    if (!string.IsNullOrEmpty(invoiceReference)) { <p><strong>@tr("Invoice reference", "مرجع الفاتورة"):</strong> @invoiceReference</p> }
+    <div class="table-responsive"><table class="table table-sm table-bordered accounts-voucher-table">
+        <thead class="thead-light"><tr><th>@tr("Account", "الحساب")</th><th>@tr("Debit (KWD)", "مدين (د.ك)")</th><th>@tr("Credit (KWD)", "دائن (د.ك)")</th></tr></thead>
+        <tbody>
+        @foreach (var line in Model.Lines)
+        {
+            <tr><td>@names[line.AccountId]</td><td>@line.Debit.ToString("N3")</td><td>@line.Credit.ToString("N3")</td></tr>
+        }
+        </tbody>
+        <tfoot><tr><th scope="row">@tr("Total", "الإجمالي")</th><td>@Model.Lines.Sum(line => line.Debit).ToString("N3")</td><td>@Model.Lines.Sum(line => line.Credit).ToString("N3")</td></tr></tfoot>
+    </table></div>
+    if (!Model.Journal.IsPosted && Model.Can("CN_POST"))
+    {
+        using (Html.BeginForm("PostCreditNote", "Accounts", FormMethod.Post, new { @class = "mb-3", data_enter_flow = "true" }))
+        {
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="companyId" value="@companyId" />
+            <input type="hidden" name="journalId" value="@Model.Journal.Id" />
+            <button class="btn btn-success" type="submit">@tr("Post voucher", "ترحيل السند")</button>
+        }
+    }
+    else if (Model.Journal.IsPosted && !Model.Journal.ReversesId.HasValue && Model.Can("CN_REVERSE"))
+    {
+        using (Html.BeginForm("ReverseCreditNote", "Accounts", FormMethod.Post, new { @class = "accounts-form accounts-range", data_enter_flow = "true" }))
+        {
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="companyId" value="@companyId" />
+            <input type="hidden" name="journalId" value="@Model.Journal.Id" />
+            <label class="mr-2" for="reversalDate">@tr("Reversal date", "تاريخ العكس")</label>
+            <input class="form-control mr-2" type="text" data-pos-date dir="ltr" inputmode="numeric" pattern="[0-9]{2}-[0-9]{2}-[0-9]{4}" placeholder="dd-MM-yyyy" maxlength="10" autocomplete="off" id="reversalDate" name="reversalDate" data-date-start-date="@Model.Journal.JournalDate.ToString("dd-MM-yyyy")" required />
+            <button class="btn btn-outline-danger" type="submit">@tr("Post reversal", "ترحيل العكس")</button>
+        }
+    }
+    <div class="jv-view-actions">
+    @if (Model.Can("CN_PRINT")) {
+        @Html.ActionLink(tr("Print PDF", "طباعة"), "PrintCreditNote", new { companyId, journalId=Model.Journal.Id }, new { @class="btn btn-outline-primary mb-3", target="_blank", rel="noopener" })
+    }
+    @if (!Model.Journal.IsPosted && Model.Can("CN_EDIT")) {
+        @Html.ActionLink(tr("Edit draft", "تعديل المسودة"), "CreditNoteVoucher", new { companyId, journalId = Model.Journal.Id, editJournal = true }, new { @class = "btn btn-primary mb-3" })
+    }
+    @if (Model.Can("CN_ADD")) { @Html.ActionLink(tr("New voucher", "سند جديد"), "CreditNoteVoucher", new { companyId }, new { @class = "btn btn-outline-secondary mb-3" }) }
+    </div>
+}
+else if (!edit && !Model.Can("CN_ADD"))
+{
+    <p>Read-only access / صلاحية القراءة فقط</p>
+}
+else if (customerIds.Count + supplierIds.Count == 0 || adjustmentIds.Count == 0)
+{
+    <p>@tr("Configure at least one registered party ledger and one adjustment ledger first.", "حدد حساب طرف مسجل وحساب تسوية نشط أولاً.")</p>
+}
+else
+{
+    <h2 class="h5">@(edit ? tr("Edit credit note draft", "تعديل مسودة الإشعار الدائن") : tr("New credit note voucher", "إشعار دائن جديد"))</h2>
+    <p class="text-muted">@(edit ? tr("Voucher number, date and type are retained.", "يتم الاحتفاظ برقم السند والتاريخ والنوع.") : tr("Voucher number is assigned when saving.", "يتم تخصيص رقم السند عند الحفظ."))</p>
+    using (Html.BeginForm(edit ? "EditCreditNoteDraft" : "SaveCreditNote", "Accounts", FormMethod.Post, new { @class = "accounts-form", id = "journalEntryForm", data_enter_flow = "true" }))
+    {
+        @Html.AntiForgeryToken()
+        <input type="hidden" name="companyId" value="@companyId" />
+        if (edit) {
+            <input type="hidden" name="journalId" value="@Model.Journal.Id" />
+            <input type="hidden" name="draftVersion" value="@Model.DraftVersion" />
+            <p><strong>@(Model.Journal.VoucherNo ?? ("#" + Model.Journal.Id))</strong> · @Model.Journal.JournalDate.ToString("dd-MM-yyyy") · @typeLabel(Model.Journal.VoucherType)</p>
+        } else {
+            <div class="form-row">
+                <div class="form-group col-md-3"><label for="journalDate">@tr("Date", "التاريخ")</label><input class="form-control" type="text" data-pos-date dir="ltr" inputmode="numeric" pattern="[0-9]{2}-[0-9]{2}-[0-9]{4}" placeholder="dd-MM-yyyy" maxlength="10" autocomplete="off" id="journalDate" name="journalDate" value="@DateTime.Today.ToString("dd-MM-yyyy")" required /></div>
+                <div class="form-group col-md-4"><label for="voucherType">@tr("Voucher type", "نوع السند")</label><input class="form-control" readonly value="@tr("Credit Note", "إشعار دائن")" /></div>
+                <div class="form-group col-md-5"><label>@tr("Voucher number", "رقم السند")</label><input class="form-control" readonly value="@tr("Assigned on save", "يخصص عند الحفظ")" /></div>
+            </div>
+        }
+        <div class="form-group"><label for="narration">@tr("Narration", "البيان")</label><textarea class="form-control" id="narration" name="narration" rows="1" maxlength="500" required>@(edit ? Model.Journal.Narration : "")</textarea></div>
+        <div class="form-row">
+            <div class="form-group col-md-3"><label for="cnPartyType">@tr("Party type", "نوع الطرف")</label>
+                <select class="form-control" id="cnPartyType" name="partyType" required>
+                    <option value="">@tr("Select", "اختر")</option>
+                    <option value="Customer" selected="@(partyType == "Customer" ? "selected" : null)">@tr("Customer", "عميل")</option>
+                    <option value="Supplier" selected="@(partyType == "Supplier" ? "selected" : null)">@tr("Supplier", "مورد")</option>
+                </select></div>
+            <div class="form-group col-md-5"><label for="cnPartyAccount">@tr("Party account", "حساب الطرف")</label>
+                <input class="form-control" id="cnPartyAccount" autocomplete="off" list="creditNoteOptions" required value="@(edit && initialLines.Count > 0 && ledgers.Any(a=>a.Id==initialLines[0].AccountId) ? accountLabel(ledgers.First(a=>a.Id==initialLines[0].AccountId)) : "")" /></div>
+            <div class="form-group col-md-4"><label for="cnInvoiceReference">@tr("Invoice reference (optional)", "مرجع الفاتورة (اختياري)")</label><input class="form-control" id="cnInvoiceReference" name="invoiceReference" maxlength="100" value="@invoiceReference" /></div>
+        </div>
+        <p class="mb-1 text-muted">@tr("Party credit is calculated automatically from the adjustment debits.", "يحسب دائن الطرف تلقائياً من إجمالي مدين التسويات.") <strong>@tr("Party credit (KWD)", "دائن الطرف (د.ك)"): <span id="cnPartyCredit" dir="ltr">0.000</span></strong></p>
+        <datalist id="creditNoteOptions"></datalist>
+        <datalist id="cnAllPartyOptions">
+            @foreach (var ledger in ledgers.Where(a=>customerIds.Contains(a.Id)||supplierIds.Contains(a.Id))) { <option value="@accountLabel(ledger)" data-id="@ledger.Id" data-type="@(supplierIds.Contains(ledger.Id) ? "Supplier" : "Customer")"></option> }
+        </datalist>
+        <datalist id="journalLedgerOptions">
+            @foreach (var ledger in ledgers.Where(a=>adjustmentIds.Contains(a.Id))) { <option value="@accountLabel(ledger)" data-id="@ledger.Id"></option> }
+        </datalist>
+        <div class="table-responsive"><table class="table table-sm table-bordered accounts-voucher-table">
+            <thead class="thead-light"><tr><th>#</th><th>@tr("Ledger account", "حساب الأستاذ")</th><th>@tr("Debit (KWD)", "مدين (د.ك)")</th><th>@tr("Credit (KWD)", "دائن (د.ك)")</th><th>@tr("Action", "الإجراء")</th></tr></thead>
+            <tbody id="accountingJournalLines">
+            @for (var index = 0; index < initialLines.Count; index++) {
+                var line = initialLines[index];
+                var selected = ledgers.FirstOrDefault(x => x.Id == line.AccountId);
+                <tr style="@(index == 0 ? "display:none" : "")">
+                    <td class="jv-row-number">@(index + 1)</td>
+                    <td><input class="form-control jv-ledger" list="@(index == 0 ? "creditNoteOptions" : "journalLedgerOptions")" autocomplete="off" placeholder="@tr("Search code or name", "ابحث بالرمز أو الاسم")" aria-label="@tr("Ledger account", "حساب الأستاذ")" value="@(selected != null ? accountLabel(selected) : line.AccountId > 0 ? tr("Inactive account — select replacement", "حساب غير نشط — اختر بديلاً") : "")" />
+                        <input type="hidden" class="jv-account" name="lines[@index].AccountId" value="@line.AccountId" /></td>
+                    <td><input class="form-control jv-debit" type="text" inputmode="decimal" maxlength="20" dir="ltr" value="@line.Debit.ToString("0.000", inv)" name="lines[@index].Debit" aria-label="@tr("Debit", "مدين")" data-select-on-enter readonly="@(index == 0 ? "readonly" : null)" required /></td>
+                    <td><input class="form-control jv-credit" type="text" inputmode="decimal" maxlength="20" dir="ltr" value="@line.Credit.ToString("0.000", inv)" name="lines[@index].Credit" aria-label="@tr("Credit", "دائن")" data-select-on-enter readonly="readonly" required /></td>
+                    <td><button class="btn btn-outline-danger btn-sm jv-remove" type="button" aria-label="@tr("Remove line", "حذف السطر")">×</button></td>
+                </tr>
+            }
+            </tbody>
+            <tfoot><tr><th colspan="2">@tr("Total", "الإجمالي")</th><td id="jvDebitTotal" dir="ltr">0.000</td><td id="jvCreditTotal" dir="ltr">0.000</td><td></td></tr></tfoot>
+        </table></div>
+        <div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
+            <button id="accountingAddLine" class="btn btn-outline-secondary" type="button">+ @tr("Add Row", "إضافة سطر")</button>
+            <strong>@tr("Difference", "الفرق"): <span id="jvDifference" dir="ltr">0.000</span></strong>
+        </div>
+        <p id="jvMessage" role="status" aria-live="polite" data-valid="@tr("Balanced voucher", "السند متوازن")" data-invalid="@tr("Select a registered party and enter positive adjustment debits.", "اختر طرفاً مسجلاً وأدخل مبالغ تسوية مدينة موجبة.")"></p>
+        <div class="accounts-actions">
+            @if (edit) { @Html.ActionLink(tr("Cancel edit", "إلغاء التعديل"), "CreditNoteVoucher", new { companyId, journalId=Model.Journal.Id }, new { @class="btn btn-outline-secondary" }) }
+            else { <button class="btn btn-outline-secondary" type="reset">@tr("Clear", "مسح")</button> }
+            <button id="jvSave" class="btn btn-success" type="submit">@(edit ? tr("Save changes", "حفظ التعديلات") : tr("Save draft", "حفظ المسودة"))</button>
+            @if (Model.Can("CN_PRINT")) {
+                <button id="jvSavePrint" class="btn btn-primary" type="submit" name="printAfterSave" value="true">@tr("Save & Print", "حفظ وطباعة")</button>
+            }
+        </div>
+    }
+    <script>
+    (function () {
+        var form = document.getElementById('journalEntryForm'), rows = document.getElementById('accountingJournalLines');
+        var add = document.getElementById('accountingAddLine'), save = document.getElementById('jvSave'), message = document.getElementById('jvMessage');
+        var options = Object.create(null), cashOptions = Object.create(null);
+        if (typeof BigInt !== 'function') { save.disabled = true; message.textContent = 'Please use a current browser.'; form.addEventListener('submit',function(e){e.preventDefault();}); return; }
+        Array.prototype.forEach.call(document.getElementById('journalLedgerOptions').options, function(o) { options[o.value] = o.getAttribute('data-id'); });
+        var partyType=document.getElementById('cnPartyType'), partyAccount=document.getElementById('cnPartyAccount');
+        function refreshParties(clear) {
+            var list=document.getElementById('creditNoteOptions'); list.innerHTML=''; cashOptions=Object.create(null);
+            Array.prototype.forEach.call(document.getElementById('cnAllPartyOptions').options,function(o){
+                if(o.getAttribute('data-type')===partyType.value){list.appendChild(o.cloneNode(true));cashOptions[o.value]=o.getAttribute('data-id');}
+            });
+            if(clear)partyAccount.value='';
+        }
+        refreshParties(false);
+        partyType.addEventListener('change',function(){refreshParties(true);update();});
+        function mills(value) {
+            if (!/^(?:[0-9]+(?:\.[0-9]{0,3})?|\.[0-9]{1,3})$/.test(value)) return null;
+            var parts = value.split('.');
+            var n = BigInt((parts[0] || '0') + ((parts[1] || '') + '000').slice(0,3));
+            return n <= BigInt('9999999999999999999') ? n : null;
+        }
+        function format(n) { return (n/BigInt(1000)).toString() + '.' + ('00'+(n%BigInt(1000)).toString()).slice(-3); }
+        function update() {
+            var zero=BigInt(0), credit=zero, valid=true;
+            var first=rows.rows[0], partyId=cashOptions[partyAccount.value]||'0';
+            first.querySelector('.jv-ledger').value=partyAccount.value;
+            first.querySelector('.jv-account').value=partyId;
+            first.querySelector('.jv-debit').value='0.000';
+            Array.prototype.forEach.call(rows.rows,function(row,i) {
+                Array.prototype.forEach.call(row.querySelectorAll('[name]'),function(f){f.name=f.name.replace(/\[\d+\]/,'['+i+']');});
+                if(i===0)return;
+                var field=row.querySelector('.jv-ledger'), id=row.querySelector('.jv-account');
+                id.value=options[field.value]||'0';
+                row.querySelector('.jv-credit').value='0.000';
+                var c=mills(row.querySelector('.jv-debit').value);
+                row.querySelector('.jv-row-number').textContent=i;
+                row.querySelector('.jv-remove').disabled=rows.rows.length<=2;
+                if(id.value==='0'||id.value===partyId||c===null||c<=zero)valid=false;
+                credit+=c===null?zero:c;
+            });
+            first.querySelector('.jv-credit').value=format(credit);
+            document.getElementById('cnPartyCredit').textContent=format(credit);
+            valid=valid&&partyId!=='0'&&rows.rows.length>=2&&rows.rows.length<=40&&credit>zero&&credit<=BigInt('9999999999999999999');
+            document.getElementById('jvDebitTotal').textContent=format(credit);
+            document.getElementById('jvCreditTotal').textContent=format(credit);
+            document.getElementById('jvDifference').textContent='0.000';
+            message.textContent=message.getAttribute(valid?'data-valid':'data-invalid');
+            message.className=valid?'text-success':'text-danger';
+            save.disabled=!valid; var sp=document.getElementById('jvSavePrint'); if(sp)sp.disabled=!valid; add.disabled=rows.rows.length>=40; return valid;
+        }
+        add.addEventListener('click',function(){if(rows.rows.length>=40)return;var row=rows.rows[1].cloneNode(true);row.querySelector('.jv-ledger').value='';row.querySelector('.jv-debit').value='0.000';row.querySelector('.jv-credit').value='0.000';rows.appendChild(row);update();row.querySelector('.jv-ledger').focus();});
+        rows.addEventListener('click',function(e){if(e.target.classList.contains('jv-remove')&&rows.rows.length>2&&e.target.closest('tr')!==rows.rows[0]){e.target.closest('tr').remove();update();}});
+        form.addEventListener('input',update);form.addEventListener('change',update);
+        var submitting=false; form.addEventListener('submit',function(e){if(submitting||!update()){e.preventDefault();return;}submitting=true;});
+        form.addEventListener('reset',function(){setTimeout(function(){while(rows.rows.length>2)rows.deleteRow(-1);Array.prototype.forEach.call(rows.rows,function(r){r.querySelector('.jv-ledger').value='';r.querySelector('.jv-debit').value='0.000';r.querySelector('.jv-credit').value='0.000';});refreshParties(false);update();},0);});
+        update();
+    })();
+    </script>
+}
+
+<details class="jv-history" open="open"><summary>@tr("Voucher history / Search", "سجل السندات / البحث")</summary>
+<form method="get" action="@Url.Action("CreditNoteVoucher", "Accounts")" class="form-inline mb-3">
+    <input type="hidden" name="companyId" value="@companyId" />
+    <input class="form-control mr-2" name="voucherSearch" maxlength="50" value="@Model.VoucherSearch" placeholder="@tr("Voucher number or ID", "رقم السند أو المعرف")" aria-label="@tr("Search voucher", "بحث عن سند")" />
+    <button class="btn btn-outline-primary mr-2" type="submit">@tr("Search", "بحث")</button>
+    @Html.ActionLink(tr("Clear search", "مسح البحث"), "CreditNoteVoucher", new { companyId }, new { @class="btn btn-outline-secondary" })
+</form>
+<div class="table-responsive"><table class="table table-sm table-bordered">
+    <thead class="thead-light"><tr><th>@tr("Voucher", "السند")</th><th>@tr("Date", "التاريخ")</th><th>@tr("Type", "النوع")</th><th>@tr("Narration", "البيان")</th><th>@tr("Status", "الحالة")</th></tr></thead>
+    <tbody>
+    @foreach (var journal in Model.Journals.Take(25))
+    {
+        <tr><td>@Html.ActionLink(journal.VoucherNo ?? ("#" + journal.Id), "CreditNoteVoucher", new { companyId, journalId = journal.Id, page = Model.Page, voucherSearch = Model.VoucherSearch })</td>
+            <td>@journal.JournalDate.ToString("dd-MM-yyyy")</td><td>@typeLabel(journal.VoucherType)</td><td>@journal.Narration</td>
+            <td><span class="accounts-status @(journal.IsPosted ? "is-positive" : "is-draft")">@(journal.IsPosted ? tr("Posted", "مرحل") : tr("Draft", "مسودة"))</span></td></tr>
+    }
+    @if (Model.Journals.Count == 0)
+    {
+        <tr><td class="accounts-empty" colspan="5">@tr("No vouchers yet.", "لا توجد سندات بعد.")</td></tr>
+    }
+    </tbody>
+</table></div>
+
+<div class="accounts-actions">
+    @if (Model.Page > 1) { @Html.ActionLink(tr("Previous", "السابق"), "CreditNoteVoucher", new { companyId, page=Model.Page-1, voucherSearch=Model.VoucherSearch }, new { @class="btn btn-outline-secondary btn-sm" }) }
+    @if (Model.Journals.Count > 25) { @Html.ActionLink(tr("Next", "التالي"), "CreditNoteVoucher", new { companyId, page=Model.Page+1, voucherSearch=Model.VoucherSearch }, new { @class="btn btn-outline-secondary btn-sm" }) }
+</div>
+</details>
+
+</div>

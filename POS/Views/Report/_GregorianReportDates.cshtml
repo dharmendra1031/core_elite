@@ -1,0 +1,68 @@
+﻿@* Scoped to the three legacy report forms; submitted field names/ISO dates are preserved. *@
+@Html.Partial("_ReportDateInputRules")
+<script>
+(function (window, $) {
+    'use strict';
+    if (window.POSReportDates) return;
+    var arabic = (document.documentElement.lang || '').toLowerCase().indexOf('ar') === 0;
+    var invalid = arabic ? 'أدخل تاريخاً صحيحاً بصيغة dd-MM-yyyy.' : 'Enter a valid date in dd-MM-yyyy format.';
+    var rangeError = arabic ? 'تاريخ النهاية يجب أن يكون بعد تاريخ البداية أو مساوياً له.' : 'End date must be on or after start date.';
+    function parse(value) {
+        var parts = /^(\d{2})-(\d{2})-(\d{4})$/.exec($.trim(value || ''));
+        if (!parts) return null;
+        var day = Number(parts[1]), month = Number(parts[2]), year = Number(parts[3]);
+        var date = new Date(Date.UTC(year, month - 1, day));
+        if (year < 1753 || year > 9998 || date.getUTCFullYear() !== year ||
+            date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
+        return { iso: parts[3] + '-' + parts[2] + '-' + parts[1] };
+    }
+    function sync(displaySelector, hiddenSelector) {
+        var input = $(displaySelector)[0];
+        if (!input) return false;
+        var parsed = parse(input.value);
+        $(hiddenSelector || input.getAttribute('data-post-target')).val(parsed ? parsed.iso : '');
+        input.setCustomValidity(parsed ? '' : invalid);
+        return !!parsed;
+    }
+    function initialize(displaySelector, hiddenSelector) {
+        var $input = $(displaySelector);
+        if (!$input.length || $input.data('reportDatesReady')) return;
+        $input.data('reportDatesReady', true);
+        if ($.fn.datepicker) {
+            $input.datepicker({ format: 'dd-mm-yyyy', language: 'en', rtl: false,
+                showOnFocus: false, autoclose: true, todayHighlight: true, forceParse: false,
+                startDate: '01-01-1753', container: 'body' });
+            $input.data('datepicker').picker.addClass('pos-report-calendar');
+            $input.on('click.reportDates', function () { $(this).datepicker('show'); });
+        }
+        $input.on('input.reportDates', function () {
+            $(this).closest('form').find('.report-gregorian-date').each(function () { this.setCustomValidity(''); });
+            var parsed = parse(this.value);
+            $(hiddenSelector || this.getAttribute('data-post-target')).val(parsed ? parsed.iso : '');
+        }).on('change.reportDates changeDate.reportDates', function () {
+            $(this).closest('form').find('.report-gregorian-date').each(function () { this.setCustomValidity(''); });
+            sync(this, hiddenSelector);
+        });
+        if ($input.val()) sync($input, hiddenSelector);
+    }
+    window.POSReportDates = { parse: parse, sync: sync, initialize: initialize };
+    $(function () {
+        $('.report-gregorian-date').each(function () { initialize(this); });
+        $('.report-gregorian-date').closest('form').each(function () {
+            this.addEventListener('submit', function (event) {
+                var fields = $(this).find('.report-gregorian-date'), firstInvalid = null;
+                fields.each(function () { if (!sync(this) && !firstInvalid) firstInvalid = this; });
+                if (!firstInvalid && fields.length === 2) {
+                    var start = parse(fields[0].value), end = parse(fields[1].value);
+                    if (start.iso > end.iso) {
+                        fields[1].setCustomValidity(rangeError); firstInvalid = fields[1];
+                    }
+                }
+                if (firstInvalid) {
+                    event.preventDefault(); event.stopImmediatePropagation(); firstInvalid.reportValidity();
+                }
+            }, true);
+        });
+    });
+})(window, jQuery);
+</script>

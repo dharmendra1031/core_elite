@@ -1,0 +1,304 @@
+﻿
+@{
+    Layout = "~/Views/Shared/_Layout.cshtml";
+
+    string currentLanguage =
+    Convert.ToString(ViewBag.lang ?? Session["lang"] ?? "en")
+    .Trim();
+
+    bool isArabic =
+        currentLanguage.StartsWith(
+            "ar",
+            StringComparison.OrdinalIgnoreCase);
+
+    ViewBag.Title = isArabic ? "تقرير المخزون الشامل" : "Whole Stock Report";
+    var direction = isArabic ? "rtl" : "ltr";
+    var alignment = isArabic ? "text-right" : "text-left";
+
+    string userType =
+        Convert.ToString(Session["usertype"] ?? "")
+        .Trim();
+
+    bool isAdmin =
+        (ViewBag.IsAdmin != null
+            && Convert.ToBoolean(ViewBag.IsAdmin))
+        || User.IsInRole("Admin")
+        || User.IsInRole("SuperAdmin")
+        || userType.Equals(
+            "Admin",
+            StringComparison.OrdinalIgnoreCase)
+        || userType.Equals(
+            "SuperAdmin",
+            StringComparison.OrdinalIgnoreCase);
+
+    string loginStoreCode =
+        Convert.ToString(
+            ViewBag.StoreCode
+            ?? Session["StoreCode"]
+            ?? Session["Storeno"]
+            ?? ""
+        ).Trim();
+
+    string loginStoreName =
+        Convert.ToString(
+            ViewBag.StoreName
+            ?? Session["StoreName"]
+            ?? ""
+        ).Trim();
+}
+
+<div class="container mt-5 @alignment" dir="@direction">
+    <div class="card shadow mt-5">
+        <div class="card-header bg-secondary text-white">
+            <h4 class="mb-0">@ViewBag.Title</h4>
+        </div>
+        <div class="card-body">
+            @using (Html.BeginForm("WholeStockReport", "Report", FormMethod.Post, new { target = "_blank", id = "inventoryReportForm", autocomplete = "off" }))
+            {
+                <div class="form-row">
+
+                    <div class="form-group col-sm-4 col-md-2">
+                        <label for="txtReportStoreCode">@(isArabic ? "رمز المخزن" : "Store Code")</label>
+                        <div class="input-group">
+                            <input type="text"
+                                   name="StoreCode"
+                                   id="txtReportStoreCode"
+                                   value="@(isAdmin ? "" : loginStoreCode)"
+                                   class="form-control form-control-sm focusOnEnter @(isAdmin ? "" : "bg-light")"
+                                   @(isAdmin ? "" : "readonly=readonly")
+                                   required />
+
+                            @if (isAdmin)
+                            {
+                                <button id="btnReportStore"
+                                        type="button"
+                                        class="btn btn-sm btn-secondary border-light p-0 pt-1 d-none"
+                                        title="@(isArabic ? "بحث" : "Search")"
+                                        style="width:30px;height:30px;">
+
+                                    <span class="material-icons md-48">
+                                        search
+                                    </span>
+                                </button>
+                            }
+                        </div>
+                    </div>
+
+                    <div class="form-group col-sm-8 col-md-4">
+                        <label for="txtReportStoreName">@(isArabic ? "اسم المخزن" : "Store Name")</label>
+                        <input type="text"
+                               name="StoreName"
+                               id="txtReportStoreName"
+                               value="@(isAdmin ? "" : loginStoreName)"
+                               class="form-control form-control-sm bg-light"
+                               readonly="readonly" />
+                    </div>
+
+                    <div class="form-group col-sm-4 col-md-2">
+                        <label for="txtItemCode">@(isArabic ? "الباركود / رقم الصنف" : "Barcode/Product No.")</label>
+                        <input type="text" name="ItemCode" id="txtItemCode" class="form-control form-control-sm focusOnEnter" />
+                    </div>
+
+                    <div class="form-group col-sm-8 col-md-4">
+                        <label for="txtItemName">@(isArabic ? "اسم الصنف" : "Item Name")</label>
+                        <input type="text" name="ItemName" id="txtItemName" class="form-control form-control-sm bg-light" readonly="readonly" />
+                    </div>
+
+                </div>
+                <div class="form-row align-items-end">
+                    <div class="form-group col-sm-6 col-md-2">
+                        <label for="txtReportDateFromDisplay">@(isArabic ? "من تاريخ" : "From Date")</label>
+                        <input type="text" id="txtReportDateFromDisplay"
+                               placeholder="dd-MM-yyyy" maxlength="10" autocomplete="off" dir="ltr" lang="en"
+                               data-post-target="#txtReportDateFrom"
+                               class="form-control form-control-sm focusOnEnter report-gregorian-date" required />
+                        <input type="hidden" name="DateFrom" id="txtReportDateFrom" />
+                    </div>
+
+                    <div class="form-group col-sm-6 col-md-2">
+                        <label for="txtReportDateToDisplay">@(isArabic ? "إلى تاريخ" : "To Date")</label>
+                        <input type="text" id="txtReportDateToDisplay"
+                               placeholder="dd-MM-yyyy" maxlength="10" autocomplete="off" dir="ltr" lang="en"
+                               data-post-target="#txtReportDateTo"
+                               class="form-control form-control-sm focusOnEnter report-gregorian-date" required />
+                        <input type="hidden" name="DateTo" id="txtReportDateTo" />
+                    </div>
+
+                    <div class="form-group col-sm-6 col-md-2">
+                        <label for="wholeStockReportType">@(isArabic ? "نوع التقرير" : "Report Type")</label>
+                        <select id="wholeStockReportType" name="ReportType" class="form-control form-control-sm focusOnEnter">
+                            <option value="DETAILS">@(isArabic ? "تفصيلي" : "Details")</option>
+                            <option value="SUMMARY">@(isArabic ? "ملخص" : "Summary")</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group col-sm-auto">
+                        <button type="submit" class="btn btn-sm btn-primary">@(isArabic ? "طباعة" : "Print")</button>
+                    </div>
+
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+<div class="modal fade @alignment" dir="@direction"
+     id="ReportStoreModal"
+     tabindex="-1">
+
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+
+            <div class="modal-header pb-0 alert-secondary border-info">
+                <h5 class="modal-title font-weight-bold">
+                    @(isArabic ? "تفاصيل المخزن" : "Store Details")
+                </h5>
+
+                <a href="#"
+                   class="btn btn-sm text-danger pr-0 pt-0 mt-0"
+                   data-dismiss="modal">
+
+                    <span class="material-icons"
+                          style="font-size:30px;">
+                        close
+                    </span>
+                </a>
+            </div>
+
+            <div class="modal-body p-0">
+
+                <div class="row py-2 justify-content-center">
+
+                    <div class="col-md-3 px-1">
+                        <input type="text"
+                               id="txtReportStoreSearchCode"
+                               class="form-control form-control-sm"
+                               placeholder="@(isArabic ? "رمز المخزن" : "Store Code")" />
+                    </div>
+
+                    <div class="col-md-5 px-1">
+                        <input type="text"
+                               id="txtReportStoreSearchName"
+                               class="form-control form-control-sm"
+                               placeholder="@(isArabic ? "اسم المخزن" : "Store Name")" />
+                    </div>
+
+                    <div class="col-md-2 px-1">
+                        <button type="button"
+                                id="btnReportStoreSearchNow"
+                                class="btn btn-sm btn-secondary btn-block">
+
+                            @(isArabic ? "بحث" : "Search")
+                        </button>
+                    </div>
+
+                </div>
+
+                <div class="row m-0 shadow-none"
+                     style="overflow-x:auto!important;
+                            overflow-y:auto!important;
+                            max-height:50vh;">
+
+                    <table class="table border table-hover p-0 m-0"
+                           id="ReportStoreTable">
+
+                        <thead class="header-fixed header border border-info text-white">
+                            <tr class="text-center">
+                                <th>@(isArabic ? "رمز المخزن" : "Store Code")</th>
+                                <th>@(isArabic ? "اسم المخزن" : "Store Name")</th>
+                            </tr>
+                        </thead>
+
+                        <tbody></tbody>
+                    </table>
+
+                </div>
+
+            </div>
+        </div>
+    </div>
+</div>
+
+@section scripts {
+<script>
+$(document).ready(function () {
+    $("#txtItemCode").on("blur", function () {
+        var code = $.trim($(this).val());
+        if (code === "") {
+            $("#txtItemName").val("");
+            return;
+        }
+        $.ajax({
+            url: '@Url.Action("GetItem", "Purchase")',
+            type: 'GET',
+            data: { code: code },
+            dataType: 'json',
+            success: function (response) {
+                if (response && response.length > 0) {
+                    $("#txtItemName").val(response[0].Product_NameArb);
+                    // Optional: Update the barcode textbox with the actual barcode
+                    $("#txtItemCode").val(response[0].BarCode);
+                }
+                else {
+                    $("#txtItemName").val("");
+                    alert(@Html.Raw(HttpUtility.JavaScriptStringEncode(isArabic ? "لم يتم العثور على الصنف." : "Item not found.", true)));
+                    $("#txtItemCode").focus();
+                }
+            },
+            error: function () {
+                alert(@Html.Raw(HttpUtility.JavaScriptStringEncode(isArabic ? "تعذر جلب بيانات الصنف." : "Unable to fetch item.", true)));
+            }
+        });
+    });
+});
+
+$(function () {
+
+    $("#txtReportStoreCode").on("blur", function () {
+
+        var code = $.trim($(this).val());
+
+        if (code === "") {
+            $("#txtReportStoreName").val("");
+            return;
+        }
+
+        $.ajax({
+            type: "GET",
+            url: '@Url.Action("GetStoreByCode", "Report")',
+            data: {
+                storeCode: code
+            },
+            cache: false,
+            success: function (result) {
+
+                if (result && result.success === true) {
+
+                    $("#txtReportStoreCode").val(result.storeCode);
+                    $("#txtReportStoreName").val(result.storeName);
+                }
+                else {
+
+                    $("#txtReportStoreName").val("");
+
+                    alert(result && result.message
+                        ? result.message
+                        : @Html.Raw(HttpUtility.JavaScriptStringEncode(isArabic ? "لم يتم العثور على المخزن." : "Store not found.", true)));
+
+                    $("#txtReportStoreCode").focus();
+                }
+            },
+            error: function () {
+
+                $("#txtReportStoreName").val("");
+                alert(@Html.Raw(HttpUtility.JavaScriptStringEncode(isArabic ? "تعذر جلب بيانات المخزن." : "Unable to fetch store details.", true)));
+            }
+        });
+
+    });
+
+});
+
+</script>
+    @Html.Partial("_GregorianReportDates")
+}

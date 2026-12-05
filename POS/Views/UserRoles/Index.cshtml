@@ -1,0 +1,78 @@
+@using POS.Services
+@model PosUserRole
+@{
+    ViewBag.Title = "User Roles";
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    var roles = (IEnumerable<PosUserRole>)ViewBag.Roles;
+    var modules = new Dictionary<PosModule, string>
+    {
+        { PosModule.Dashboard, "Dashboard" },
+        { PosModule.TouchPos, "Touch POS" },
+        { PosModule.More, "More" },
+        { PosModule.MasterFiles, "Master Files" },
+        { PosModule.Inventory, "Inventory Module" },
+        { PosModule.Reports, "Reports" },
+        { PosModule.Accounts, "Accounts" }
+    };
+}
+
+<div class="border mt-1">
+    <h1 class="h6 bg-secondary text-white text-center font-weight-bold p-3 mb-0">User Roles</h1>
+    <div class="row m-0">
+        <div class="col-md-5 p-3">
+            <h2 class="h5">@(Model.Id == 0 ? "New role" : "Edit role")</h2>
+            @if (TempData["RoleSaved"] != null)
+            {
+                <p class="alert alert-success" role="status">Role saved.</p>
+            }
+            @using (Html.BeginForm("Index", "UserRoles", FormMethod.Post, new { data_enter_flow = "true" }))
+            {
+                @Html.AntiForgeryToken()
+                @Html.Hidden("id", Model.Id)
+                @Html.ValidationSummary(false, "", new { @class = "text-danger" })
+                <div class="form-group">
+                    <label for="Name">Role name</label>
+                    @Html.TextBoxFor(role => role.Name, new { @class = "form-control", maxlength = 80, required = "required" })
+                </div>
+                <fieldset class="form-group">
+                    <legend class="h6">Module permissions</legend>
+                    @foreach (var module in modules)
+                    {
+                        var selected = (Model.Permissions & (int)module.Key) != 0;
+                        <div class="form-check">
+                            <label class="form-check-label">
+                                <input class="form-check-input" type="checkbox" name="modules" value="@((int)module.Key)" checked="@selected" />
+                                @module.Value
+                            </label>
+                        </div>
+                    }
+                </fieldset>
+                <button type="submit" class="btn btn-success">Save role</button>
+                if (Model.Id != 0)
+                {
+                    @Html.ActionLink("New role", "Index", new { id = "" }, new { @class = "btn btn-outline-secondary" })
+                }
+            }
+        </div>
+        <div class="col-md-7 p-3">
+            <div class="table-responsive">
+                <table class="table table-bordered table-sm mb-0">
+                    <thead class="thead-light"><tr><th scope="col">Role</th><th scope="col">Modules</th></tr></thead>
+                    <tbody>
+                        @foreach (var role in roles)
+                        {
+                            <tr>
+                                <td>@Html.ActionLink(role.Name, "Index", new { id = role.Id })</td>
+                                <td>@string.Join(", ", modules.Where(module => (role.Permissions & (int)module.Key) != 0).Select(module => module.Value))</td>
+                            </tr>
+                        }
+                        @if (!roles.Any())
+                        {
+                            <tr><td colspan="2">No roles created.</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>

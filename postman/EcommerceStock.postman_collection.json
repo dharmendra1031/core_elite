@@ -1,0 +1,123 @@
+{
+  "info": {
+    "name": "POS Ecommerce Stock API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Local stock API tests. Set baseUrl and apiKey in a local Postman environment. Never share/sync a real API key."
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://localhost:44319"
+    },
+    {
+      "key": "apiKey",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "01 - Valid API key (200)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "AS5678-WER5679-FRTY45678-Y65FGY6",
+            "value": "{{apiKey}}",
+            "type": "text"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": "{{baseUrl}}/api/ecommerce/stock",
+        "description": "Read-only stock request. Body and query parameters are not required."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"JSON response\", function () { pm.response.to.be.json; });",
+              "pm.test(\"Exactly two mapped stock items\", function () { const b=pm.response.json(); pm.expect(b.items).to.be.an(\"array\").with.lengthOf(2); b.items.forEach(i=>{pm.expect(i.sku).to.be.a(\"string\");pm.expect(i.available_quantity).to.be.a(\"number\");}); });",
+              "pm.test(\"Response cannot be cached\", function () { pm.expect(pm.response.headers.get(\"Cache-Control\")).to.include(\"no-store\"); });"
+            ]
+          }
+        }
+      ],
+      "protocolProfileBehavior": {
+        "followRedirects": false
+      }
+    },
+    {
+      "name": "02 - Missing API key (401)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": "{{baseUrl}}/api/ecommerce/stock",
+        "description": "Read-only stock request. Body and query parameters are not required."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 401\", function () { pm.response.to.have.status(401); });",
+              "pm.test(\"JSON response\", function () { pm.response.to.be.json; });",
+              "pm.test(\"Unauthorized payload\", function () { pm.expect(pm.response.json()).to.eql({error:\"unauthorized\"}); });"
+            ]
+          }
+        }
+      ],
+      "protocolProfileBehavior": {
+        "followRedirects": false
+      }
+    },
+    {
+      "name": "03 - Wrong API key (401)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "AS5678-WER5679-FRTY45678-Y65FGY6",
+            "value": "invalid-local-test-key",
+            "type": "text"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": "{{baseUrl}}/api/ecommerce/stock",
+        "description": "Read-only stock request. Body and query parameters are not required."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 401\", function () { pm.response.to.have.status(401); });",
+              "pm.test(\"JSON response\", function () { pm.response.to.be.json; });",
+              "pm.test(\"Unauthorized payload\", function () { pm.expect(pm.response.json()).to.eql({error:\"unauthorized\"}); });"
+            ]
+          }
+        }
+      ],
+      "protocolProfileBehavior": {
+        "followRedirects": false
+      }
+    }
+  ]
+}

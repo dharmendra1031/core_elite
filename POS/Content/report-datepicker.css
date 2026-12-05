@@ -1,0 +1,77 @@
+/* Shared styling for datepickers that opt in. */
+.datepicker-dropdown.pos-report-calendar {
+    box-sizing: border-box;
+    width: 292px;
+    max-width: calc(100vw - 24px);
+    padding: 12px;
+    border: 1px solid #dbe7ec;
+    border-radius: 14px;
+    background: #fff;
+    box-shadow: 0 12px 32px rgba(24, 66, 82, .18);
+    font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+    font-size: 14px;
+    font-weight: 400;
+    color: #244552;
+    direction: ltr;
+    text-align: center;
+    z-index: 1060 !important;
+}
+.pos-form-calendar.datepicker-orient-bottom { margin-top: 6px; }
+.pos-report-calendar table { width: 100%; border-collapse: separate; border-spacing: 2px; }
+.pos-report-calendar table tr th,
+.pos-report-calendar table tr td {
+    height: 32px;
+    padding: 3px;
+    border: 0;
+    border-radius: 8px;
+    text-align: center;
+    vertical-align: middle;
+}
+.pos-report-calendar .datepicker-switch,
+.pos-report-calendar .prev,
+.pos-report-calendar .next {
+    height: 38px;
+    background: #edf5f7;
+    color: #286b7b;
+    font-size: 15px;
+    font-weight: 600;
+}
+.pos-report-calendar .prev,
+.pos-report-calendar .next { font-size: 20px; }
+.pos-report-calendar .dow {
+    height: 34px;
+    color: #6a818c;
+    font-size: 12px;
+    font-weight: 600;
+}
+.pos-report-calendar table tr td.day:hover,
+.pos-report-calendar table tr td span:hover,
+.pos-report-calendar .datepicker-switch:hover,
+.pos-report-calendar .prev:hover,
+.pos-report-calendar .next:hover { background: #e6f2f5; color: #245f70; }
+.pos-report-calendar table tr td.old,
+.pos-report-calendar table tr td.new { color: #a8b6bd; }
+.pos-report-calendar table tr td.today,
+.pos-report-calendar table tr td.today:hover {
+    background: #e1f1ed !important;
+    background-image: none !important;
+    color: #236c58 !important;
+    font-weight: 600;
+    box-shadow: inset 0 0 0 1px #b8dcd1;
+}
+.pos-report-calendar table tr td.active,
+.pos-report-calendar table tr td.active:hover,
+.pos-report-calendar table tr td.active.active,
+.pos-report-calendar table tr td span.active,
+.pos-report-calendar table tr td span.active:hover {
+    background: #397e91 !important;
+    background-image: none !important;
+    color: #fff !important;
+    text-shadow: none;
+    box-shadow: 0 2px 5px rgba(40, 107, 123, .2);
+    font-weight: 600;
+}
+.pos-report-calendar table tr td.disabled,
+.pos-report-calendar table tr td.disabled:hover { background: transparent !important; color: #c3cbd0 !important; box-shadow: none; cursor: not-allowed; }
+.pos-report-calendar table tr td span { border-radius: 8px; }
+.pos-report-calendar tfoot th { color: #397e91; font-weight: 600; }

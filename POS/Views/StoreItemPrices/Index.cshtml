@@ -1,0 +1,313 @@
+﻿@using System.Globalization
+@model POS.Models.StoreItemPricesPage
+@{
+    Func<string, string, string> T = (en, ar) => Model.Arabic ? ar : en;
+    ViewBag.Title = T("Store Item Prices", "أسعار الأصناف حسب المخزن");
+    ViewBag.lang = Model.Arabic ? "arb" : "en";
+    var serial = Model.FirstRowNumber;
+}
+
+<style>
+    #storePricesPage {
+        display: flex;
+        flex-direction: column;
+        height: calc(100vh - 82px);
+        overflow: hidden;
+        text-align: start;
+        border-radius: 12px;
+    }
+    #storePricesPage > h1, .store-prices-content > :not(.store-prices-grid) { flex: 0 0 auto; }
+    .store-prices-content { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+    .store-prices-filters {
+        padding: .75rem;
+        border: 1px solid #d8e5ea;
+        border-radius: 8px;
+        background: #f4f8fa;
+    }
+    .store-prices-filters .form-group { margin-bottom: .35rem; }
+    .store-prices-filters label { font-weight: 600; }
+    .store-prices-filter-actions { gap: .5rem; }
+    .store-prices-filter-actions .btn { flex: 1 1 0; white-space: nowrap; }
+    #storePricesPage .btn { font-weight: 700; }
+    .store-prices-grid {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: auto;
+        border: 1px solid #d8e5ea;
+        border-radius: 8px;
+    }
+    .store-prices-grid table { min-width: 790px; }
+    .store-prices-grid th {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        background: #488198;
+        vertical-align: middle;
+        white-space: nowrap;
+    }
+    .store-prices-grid td, .store-prices-grid th { padding: .45rem .65rem; }
+    .store-prices-grid .price-serial { width: 1%; text-align: center; }
+    .store-prices-grid .price-amount { font-variant-numeric: tabular-nums; text-align: end; }
+    .store-prices-grid .has-override { color: #1d654b; }
+    .store-price-editor { gap: .4rem; }
+    .store-price-editor input[type="number"] { min-width: 7rem; }
+    .store-price-editor button { white-space: nowrap; }
+    .store-price-name-field { position: relative; }
+    .store-price-suggestions {
+        position: absolute;
+        z-index: 3;
+        inset-inline: 5px;
+        top: 100%;
+        max-height: 15rem;
+        overflow: auto;
+        margin: 2px 0 0;
+        padding: .25rem;
+        list-style: none;
+        background: #fff;
+        border: 1px solid #d8e5ea;
+        border-radius: 8px;
+        box-shadow: 0 6px 18px rgba(18, 54, 68, .15);
+    }
+    .store-price-suggestions li { padding: .45rem .65rem; border-radius: 5px; cursor: pointer; }
+    .store-price-suggestions li[aria-selected="true"],
+    .store-price-suggestions li:hover { background: #dceef2; color: #174d5b; }
+</style>
+<div id="storePricesPage" class="border mt-2 bg-white" dir="@(Model.Arabic ? "rtl" : "ltr")">
+    <h1 class="h6 header text-white text-center font-weight-bold py-3 mb-0">@ViewBag.Title</h1>
+    <div class="store-prices-content p-3">
+        @if (TempData["PriceSaved"] != null)
+        {
+            <p class="alert alert-success" role="status" data-price-notice>@TempData["PriceSaved"]</p>
+        }
+        @if (TempData["PriceError"] != null)
+        {
+            <p class="alert alert-danger" role="alert" data-price-notice>@TempData["PriceError"]</p>
+        }
+        @if (Model.Stores.Count == 0)
+        {
+            <p class="mb-0 text-muted">@T("No stores are configured.", "لا توجد مخازن مهيأة.")</p>
+        }
+        else
+        {
+            using (Html.BeginForm("Index", "StoreItemPrices", FormMethod.Get, new { @class = "store-prices-filters", data_enter_flow = "true" }))
+            {
+                <div class="form-row align-items-end">
+                    <div class="form-group col-sm-6 col-md-2">
+                        <label for="store">@T("Store", "المخزن")</label>
+                        @Html.DropDownList("store", new SelectList(Model.Stores, "Value", "Text", Model.Store), new { @class = "form-control" })
+                    </div>
+                    <div class="form-group col-sm-6 col-md-3 store-price-name-field">
+                        <label for="nameFilter">@T("Item name", "اسم الصنف")</label>
+                        <input id="nameFilter" name="nameFilter" value="@Model.NameFilter" class="form-control" maxlength="100" autocomplete="off"
+                               role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="storePriceNameSuggestions"
+                               data-suggestions-url="@Url.Action("SuggestNames", "StoreItemPrices")" />
+                        <ul id="storePriceNameSuggestions" class="store-price-suggestions" role="listbox" hidden></ul>
+                    </div>
+                    <div class="form-group col-sm-6 col-md-2">
+                        <label for="codeFilter">@T("Item code", "رمز الصنف")</label>
+                        <input id="codeFilter" name="codeFilter" value="@Model.CodeFilter" class="form-control" maxlength="100" autocomplete="off" />
+                    </div>
+                    <div class="form-group col-sm-6 col-md-2">
+                        <label for="barcodeFilter">@T("Barcode", "الباركود")</label>
+                        <input id="barcodeFilter" name="barcodeFilter" value="@Model.BarcodeFilter" class="form-control" maxlength="100" autocomplete="off" />
+                    </div>
+                    <div class="form-group col-md-3 d-flex store-prices-filter-actions">
+                        <button type="submit" class="btn btn-info">@T("Search", "بحث")</button>
+                        @Html.ActionLink(T("Clear", "مسح"), "Index", new { focusStore = 1 }, new { @class = "btn btn-outline-secondary" })
+                    </div>
+                </div>
+            }
+            <p id="priceDefaultHelp" class="small text-muted my-2">@T("Leave the store price blank and save to use the default price.", "اترك سعر المخزن فارغًا واضغط حفظ لاستخدام السعر الافتراضي.")</p>
+            <div class="table-responsive store-prices-grid" tabindex="0" role="region"
+                 aria-label="@T("Store item price grid", "جدول أسعار الأصناف حسب المخزن")">
+                <table class="table table-striped table-hover table-sm mb-0">
+                    <thead class="header text-white">
+                        <tr>
+                            <th scope="col" class="price-serial">@T("S.No.", "م")</th>
+                            <th scope="col">@T("Item", "الصنف")</th>
+                            <th scope="col">@T("Barcode", "الباركود")</th>
+                            <th scope="col">@T("UOM / Packing", "الوحدة / التعبئة")</th>
+                            <th scope="col" class="price-amount">@T("Default price (KWD)", "السعر الافتراضي (د.ك)")</th>
+                            <th scope="col" class="price-amount">@T("Effective price (KWD)", "السعر المطبق (د.ك)")</th>
+                            <th scope="col" class="text-nowrap">@T("Store price (KWD)", "سعر المخزن (د.ك)")</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (Model.Rows.Count == 0)
+                        {
+                            <tr><td colspan="7" class="text-center text-muted py-3">@T("No matching packing rows for this store.", "لا توجد عبوات مطابقة لهذا المخزن.")</td></tr>
+                        }
+                        @foreach (var row in Model.Rows)
+                        {
+                            var name = Model.Arabic ? row.Product_NameArb : row.Product_NameEng;
+                            if (string.IsNullOrWhiteSpace(name)) { name = Model.Arabic ? row.Product_NameEng : row.Product_NameArb; }
+                            var unit = Model.Arabic ? (row.UnitAr ?? row.UnitEn) : (row.UnitEn ?? row.UnitAr);
+                            <tr>
+                                <td class="align-middle price-serial text-muted">@(serial++)</td>
+                                <td class="align-middle"><strong>@name</strong><small class="d-block text-muted" dir="ltr" style="text-align:start">@row.Product_No</small></td>
+                                <td class="align-middle"><bdi>@row.BarCode</bdi></td>
+                                <td class="align-middle">@unit / @row.Packing</td>
+                                <td class="align-middle price-amount"><bdi>@row.BasePrice.ToString("0.000", CultureInfo.InvariantCulture)</bdi></td>
+                                <td class="align-middle price-amount font-weight-bold @(row.SalePriceOverride.HasValue ? "has-override" : "")"><bdi>@((row.SalePriceOverride ?? row.BasePrice).ToString("0.000", CultureInfo.InvariantCulture))</bdi></td>
+                                <td class="align-middle">
+                                    @using (Html.BeginForm("Save", "StoreItemPrices", FormMethod.Post, new { @class = "store-price-editor d-flex align-items-center", data_enter_flow = "true" }))
+                                    {
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="store" value="@Model.Store" />
+                                        <input type="hidden" name="itemId" value="@row.ItemId" />
+                                        <input type="hidden" name="barcode" value="@row.BarCode" />
+                                        <input type="hidden" name="unitId" value="@row.UnitID" />
+                                        <input type="hidden" name="nameFilter" value="@Model.NameFilter" />
+                                        <input type="hidden" name="codeFilter" value="@Model.CodeFilter" />
+                                        <input type="hidden" name="barcodeFilter" value="@Model.BarcodeFilter" />
+                                        <input type="hidden" name="page" value="@Model.Page" />
+                                        <input type="number" name="price" class="form-control form-control-sm" dir="ltr"
+                                               inputmode="decimal" min="0" step="0.001" max="999999999999999.999"
+                                               value="@(row.SalePriceOverride?.ToString("0.000", CultureInfo.InvariantCulture))"
+                                               aria-describedby="priceDefaultHelp" aria-label="@T("Store price", "سعر المخزن") @name @row.BarCode" />
+                                        <button type="submit" class="btn btn-sm btn-success">@T("Save", "حفظ")</button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <nav class="d-flex justify-content-end mt-2" aria-label="@T("Price list pages", "صفحات قائمة الأسعار")">
+                @if (Model.Page > 1)
+                {
+                    @Html.ActionLink(T("Previous", "السابق"), "Index", new { store = Model.Store, nameFilter = Model.NameFilter, codeFilter = Model.CodeFilter, barcodeFilter = Model.BarcodeFilter, page = Model.Page - 1 }, new { @class = "btn btn-sm btn-outline-secondary mx-1" })
+                }
+                @if (Model.HasNext)
+                {
+                    @Html.ActionLink(T("Next", "التالي"), "Index", new { store = Model.Store, nameFilter = Model.NameFilter, codeFilter = Model.CodeFilter, barcodeFilter = Model.BarcodeFilter, page = Model.Page + 1 }, new { @class = "btn btn-sm btn-outline-secondary mx-1" })
+                }
+            </nav>
+        }
+    </div>
+</div>
+<script>
+    (function () {
+        var page = document.getElementById('storePricesPage');
+        function fitPriceGrid() {
+            var viewport = window.visualViewport;
+            var bottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
+            page.style.height = Math.max(0, Math.floor(bottom - page.getBoundingClientRect().top - 12)) + 'px';
+        }
+        fitPriceGrid();
+        page.querySelectorAll('[data-price-notice]').forEach(function (notice) {
+            window.setTimeout(function () { notice.remove(); }, 4000);
+        });
+        if (new URLSearchParams(window.location.search).get('focusStore') === '1') {
+            var storeField = document.getElementById('store');
+            if (storeField) storeField.focus();
+        }
+        window.addEventListener('resize', fitPriceGrid);
+        if (window.visualViewport) window.visualViewport.addEventListener('resize', fitPriceGrid);
+    })();
+
+    (function () {
+        var input = document.getElementById('nameFilter');
+        if (!input) return;
+
+        var store = document.getElementById('store');
+        var list = document.getElementById('storePriceNameSuggestions');
+        var active = -1;
+        var timer;
+        var request;
+        var revision = 0;
+
+        function closeSuggestions() {
+            window.clearTimeout(timer);
+            if (request) request.abort();
+            revision++;
+            active = -1;
+            list.textContent = '';
+            list.hidden = true;
+            input.setAttribute('aria-expanded', 'false');
+            input.removeAttribute('aria-activedescendant');
+        }
+
+        function highlight(index) {
+            if (active >= 0) list.children[active].setAttribute('aria-selected', 'false');
+            active = index;
+            var option = list.children[active];
+            option.setAttribute('aria-selected', 'true');
+            input.setAttribute('aria-activedescendant', option.id);
+            option.scrollIntoView({ block: 'nearest' });
+        }
+
+        function select(option) {
+            input.value = option.textContent;
+            closeSuggestions();
+            input.focus();
+        }
+
+        function scheduleSuggestions() {
+            closeSuggestions();
+            var term = input.value.trim();
+            if (term.length < 2 || !store.value) return;
+            var currentRevision = revision;
+            timer = window.setTimeout(function () {
+                request = new AbortController();
+                var url = new URL(input.getAttribute('data-suggestions-url'), window.location.href);
+                url.searchParams.set('store', store.value);
+                url.searchParams.set('term', term);
+                fetch(url, { signal: request.signal, cache: 'no-store' })
+                    .then(function (response) { return response.ok ? response.json() : []; })
+                    .then(function (names) {
+                        if (currentRevision !== revision || document.activeElement !== input || !names.length) return;
+                        names.forEach(function (name, index) {
+                            var option = document.createElement('li');
+                            option.id = 'storePriceNameOption' + index;
+                            option.setAttribute('role', 'option');
+                            option.setAttribute('aria-selected', 'false');
+                            option.textContent = name;
+                            list.appendChild(option);
+                        });
+                        list.hidden = false;
+                        input.setAttribute('aria-expanded', 'true');
+                    })
+                    .catch(function () {
+                        if (currentRevision === revision) closeSuggestions();
+                    });
+            }, 180);
+        }
+
+        input.addEventListener('input', function (event) {
+            if (!event.isComposing) scheduleSuggestions();
+        });
+        input.addEventListener('compositionend', scheduleSuggestions);
+        input.addEventListener('blur', closeSuggestions);
+        store.addEventListener('change', function () {
+            closeSuggestions();
+            var form = store.form;
+            var url = new URL(form.action, window.location.href);
+            url.searchParams.set('store', store.value);
+            ['nameFilter', 'codeFilter', 'barcodeFilter'].forEach(function (name) {
+                var applied = form.elements.namedItem(name).defaultValue;
+                if (applied) url.searchParams.set(name, applied);
+            });
+            window.location.assign(url.href);
+        });
+        list.addEventListener('mousedown', function (event) { event.preventDefault(); });
+        list.addEventListener('click', function (event) {
+            var option = event.target.closest('[role="option"]');
+            if (option) select(option);
+        });
+        input.addEventListener('keydown', function (event) {
+            if (list.hidden || event.isComposing) return;
+            var count = list.children.length;
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault();
+                var step = event.key === 'ArrowDown' ? 1 : -1;
+                highlight(active < 0 ? (step === 1 ? 0 : count - 1) : (active + step + count) % count);
+            } else if (event.key === 'Enter' || event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                if (event.key === 'Escape') closeSuggestions();
+                else if (!event.repeat) select(list.children[active < 0 ? 0 : active]);
+            }
+        });
+    })();
+</script>

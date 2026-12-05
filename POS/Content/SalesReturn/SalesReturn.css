@@ -1,0 +1,155 @@
+﻿.sales-return-page {
+    padding: 8px 4px 18px;
+    background: #f4f6f8;
+    min-height: calc(100vh - 58px);
+}
+
+.sr-page-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    background: #343a40;
+    color: #fff;
+    padding: 10px 14px;
+    margin-bottom: 8px;
+    border-radius: 4px;
+}
+
+    .sr-page-title h3 {
+        margin: 0;
+        font-size: 22px;
+        font-weight: 700;
+    }
+
+    .sr-page-title span {
+        font-size: 12px;
+        opacity: .9;
+    }
+
+.sr-title-actions {
+    display: flex;
+    gap: 7px;
+}
+
+    .sr-title-actions .material-icons,
+    .sales-return-page .btn .material-icons {
+        font-size: 17px;
+        line-height: 1;
+        vertical-align: text-bottom;
+    }
+
+.sr-card {
+    border: 0;
+    margin-bottom: 8px;
+}
+
+    .sr-card > .card-header {
+        padding: 7px 10px;
+        background: #e9ecef;
+        border-bottom: 1px solid #d5d9dd;
+        font-size: 14px;
+        font-weight: 700;
+    }
+
+.sales-return-page label {
+    margin-bottom: 2px;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.sales-return-page .form-group {
+    margin-bottom: 7px;
+}
+
+.sr-grid-card {
+    overflow: hidden;
+}
+
+.sr-table-wrap {
+    max-height: 44vh;
+    min-height: 210px;
+    overflow: auto;
+}
+
+#salesReturnTable {
+    min-width: 1250px;
+    font-size: 12px;
+}
+
+    #salesReturnTable thead th {
+        position: sticky;
+        top: 0;
+        z-index: 5;
+        white-space: nowrap;
+        text-align: center;
+        vertical-align: middle;
+    }
+
+    #salesReturnTable tbody td {
+        vertical-align: middle;
+        text-align: center;
+    }
+
+        #salesReturnTable tbody td.sr-item-name {
+            min-width: 230px;
+            text-align: start;
+        }
+
+    #salesReturnTable .sr-check-col {
+        width: 38px;
+    }
+
+    #salesReturnTable .sr-return-qty {
+        width: 100px;
+        min-width: 100px;
+        text-align: right;
+    }
+
+    #salesReturnTable tr.sr-selected {
+        background: #e9f7ef;
+    }
+
+.sr-empty-row td {
+    padding: 55px 10px !important;
+    color: #6c757d;
+    font-weight: 600;
+    text-align: center !important;
+}
+
+.sr-modal-table {
+    max-height: 55vh;
+    overflow: auto;
+}
+
+    .sr-modal-table thead th {
+        position: sticky;
+        top: 0;
+        z-index: 3;
+        white-space: nowrap;
+    }
+
+    .sr-modal-table tbody tr {
+        cursor: pointer;
+    }
+
+@media (max-width: 767px) {
+    .sr-page-title {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .sr-title-actions {
+        width: 100%;
+    }
+
+        .sr-title-actions .btn {
+            flex: 1;
+        }
+}
+
+@media print {
+    .sales-return-page {
+        background: #fff;
+    }
+}

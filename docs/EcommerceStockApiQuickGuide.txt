@@ -1,0 +1,27 @@
+﻿ECOMMERCE ITEM STOCK API - QUICK GUIDE
+
+GET https://aleabaqalmalake.com/api/ecommerce/stock
+
+AS5678-WER5679-FRTY45678-Y65FGY6: API_KEY
+Accept: application/json
+
+
+EXAMPLE REQUEST
+curl "https://aleabaqalmalake.com/api/ecommerce/stock" \
+  -H "AS5678-WER5679-FRTY45678-Y65FGY6: YOUR_API_KEY" \
+  -H "Accept: application/json"
+
+
+EXAMPLE RESPONSE
+{
+  "items": [
+    {
+      "item_code": "0010010001",
+      "barcode": "0010010001001",
+      "name_eng": "AL AMAL MIXS 1000G",
+      "name_arb": "...",
+      "uom_id": 3,
+      "stock_qty": 195.000
+    }
+  ]
+}

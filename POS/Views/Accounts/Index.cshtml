@@ -1,0 +1,963 @@
+﻿@model POS.Models.AccountingPage
+@using POS.Controllers
+@{
+    ViewBag.Title = "Accounts";
+    var companyId = Model.Company == null ? (int?)null : Model.Company.Id;
+    var arabic = Convert.ToString(Session["lang"]).StartsWith("ar", StringComparison.OrdinalIgnoreCase);
+    var isAdmin = Model.IsAdministrator;
+    Func<string, string, string> tr = (en, ar) => arabic ? ar : en;
+    var setupMessages = new Dictionary<string, string>
+    {
+        { "Saved.", "تم الحفظ." },
+        { "Enter a voucher date and type.", "أدخل تاريخ السند ونوعه." },
+        { "Enter 2–40 valid lines, each with a debit or credit and up to three decimals.", "أدخل من سطرين إلى 40 سطراً صحيحاً، لكل سطر مدين أو دائن حتى ثلاث منازل عشرية." },
+        { "Debit and credit totals must match.", "يجب أن يتساوى إجمالي المدين والدائن." },
+        { "Use only active ledger accounts for this company.", "استخدم حسابات الأستاذ النشطة لهذه الشركة فقط." },
+        { "Only an unposted draft can be edited.", "يمكن تعديل المسودة غير المرحلة فقط." },
+        { "The draft has changed. Reopen it before editing.", "تم تغيير المسودة. أعد فتحها قبل التعديل." },
+        { "The draft must be in an open period.", "يجب أن تكون المسودة في فترة مفتوحة." },
+        { "The voucher date must be in an open accounting period.", "يجب أن يكون تاريخ السند ضمن فترة محاسبية مفتوحة." },
+        { "Posting requires an unposted, balanced voucher in an open period with valid accounts.", "يتطلب الترحيل سنداً غير مرحل ومتوازناً في فترة مفتوحة وحسابات صحيحة." },
+        { "Choose an unreversed posted voucher and a reversal date on or after its voucher date.", "اختر سنداً مرحلاً لم يعكس وتاريخ عكس لا يسبق تاريخ السند." },
+        { "Invalid accounting permission.", "صلاحية محاسبية غير صحيحة." },
+        { "Select a role with Accounts access.", "اختر دوراً لديه صلاحية الحسابات." },
+        { "Select a reporting basis.", "اختر أساس التقارير." },
+        { "Select a reporting language.", "اختر لغة التقارير." },
+        { "Use Edit for an existing code; codes cannot be changed.", "استخدم تعديل للرمز الموجود؛ لا يمكن تغيير الرموز." },
+        { "Enter a valid foreign currency and precision (0–4).", "أدخل عملة أجنبية صحيحة ودقة من صفر إلى أربعة." },
+        { "Enter a valid rate date and positive rate (up to 10 decimals).", "أدخل تاريخاً صحيحاً وسعر صرف موجباً حتى عشر منازل عشرية." },
+        { "Select an active foreign currency.", "اختر عملة أجنبية نشطة." },
+        { "A rate already exists for this currency and date.", "يوجد سعر صرف لهذه العملة والتاريخ بالفعل." },
+        { "Link the accounting period to a financial year before creating a voucher.", "اربط الفترة المحاسبية بسنة مالية قبل إنشاء السند." },
+        { "Enter a valid financial year date range.", "أدخل نطاقاً صحيحاً لتواريخ السنة المالية." },
+        { "Financial years cannot overlap.", "لا يمكن أن تتداخل السنوات المالية." },
+        { "An existing period crosses the year boundary or already belongs to another year.", "تتجاوز فترة حالية حدود السنة أو أنها مرتبطة بسنة أخرى." },
+        { "Enter a valid period date range.", "أدخل نطاقاً صحيحاً لتواريخ الفترة." },
+        { "Select a financial year containing the entire period.", "اختر سنة مالية تشمل الفترة بالكامل." },
+        { "The date range overlaps an existing accounting period.", "يتداخل نطاق التاريخ مع فترة محاسبية حالية." },
+        { "Financial year not found.", "السنة المالية غير موجودة." },
+        { "Year dates cannot change when accounting periods exist in the linked or proposed range.", "لا يمكن تغيير تواريخ السنة عند وجود فترات محاسبية مرتبطة أو ضمن النطاق المقترح." },
+        { "Monthly periods can only be generated for a year with no existing periods.", "يمكن إنشاء الفترات الشهرية فقط لسنة لا تحتوي على فترات حالية." },
+        { "Generate periods manually for financial years spanning more than 24 calendar months.", "أنشئ الفترات يدوياً للسنوات المالية التي تتجاوز 24 شهراً." },
+        { "Select a valid account type.", "اختر نوع حساب صحيحاً." },
+        { "Select an active parent group of the same account type.", "اختر مجموعة رئيسية نشطة من نفس نوع الحساب." },
+        { "Select a normal balance.", "اختر طبيعة الرصيد." },
+        { "Select a cash/bank classification.", "اختر تصنيف النقد أو البنك." },
+        { "Only asset ledgers can be cash or bank accounts.", "فقط حسابات الأصول يمكن أن تكون حسابات نقدية أو بنكية." },
+        { "Control accounts must be ledgers.", "يجب أن تكون الحسابات الرقابية حسابات فرعية." },
+        { "Account not found.", "الحساب غير موجود." },
+        { "Deactivate child accounts first.", "عطّل الحسابات التابعة أولاً." },
+        { "Activate the parent group first.", "نشّط المجموعة الرئيسية أولاً." },
+        { "The starter chart can only be applied to an empty chart of accounts.", "يمكن تطبيق الدليل الأولي فقط عندما لا توجد حسابات." },
+        { "Complete the required fields and check their length.", "أكمل الحقول المطلوبة وتحقق من طولها." },
+        { "Check the submitted values and try again.", "تحقق من القيم المدخلة وحاول مرة أخرى." },
+        { "A record with the same identifier already exists.", "يوجد سجل بنفس الرمز بالفعل." },
+        { "Another accounting update is in progress. Please try again.", "هناك تحديث محاسبي آخر قيد التنفيذ. حاول مرة أخرى." }
+    };
+    Func<object, string> message = value =>
+    {
+        var text = Convert.ToString(value);
+        return arabic && setupMessages.ContainsKey(text) ? setupMessages[text] : text;
+    };
+    var sections = new Dictionary<string, string>
+    {
+        { "setup", arabic ? "الشركة والسنة المالية" : "Company & Financial Year" },
+        { "createaccount", tr("Create Account", "إنشاء حساب") },
+        { "chart", arabic ? "دليل الحسابات" : "Chart of Accounts" },
+        { "currency", tr("Currencies & Rates", "العملات وأسعار الصرف") },
+        { "costcentre", tr("Cost Centres", "مراكز التكلفة") },
+        { "journals", arabic ? "سندات القيد" : "Journal Vouchers" },
+        { "receipts", tr("Receipt Vouchers", "سندات القبض") },
+        { "payments", tr("Payment Vouchers", "سندات الصرف") },
+        { "contras", tr("Contra Vouchers", "سندات التحويل النقدي") },
+        { "debitnotes", tr("Debit Notes", "إشعارات مدينة") },
+        { "creditnotes", tr("Credit Notes", "إشعارات دائنة") },
+        { "ledger", tr("General Ledger", "دفتر الأستاذ العام") },
+        { "trial", arabic ? "ميزان المراجعة" : "Trial Balance" },
+        { "audit", arabic ? "سجل التدقيق" : "Audit Trail" }
+    };
+    if (!Model.Can("SETUP_VIEW")) { sections.Remove("setup"); }
+    if (!Model.Can("COA_VIEW")) { sections.Remove("chart"); }
+    if (!Model.Can("COA_VIEW") || (!Model.Can("COA_ADD") && !(Model.Section == "createaccount" && Model.EditAccount != null && Model.Can("COA_EDIT")))) { sections.Remove("createaccount"); }
+    if (!Model.Can("CURRENCY_VIEW")) { sections.Remove("currency"); }
+    if (!Model.Can("CENTRE_VIEW")) { sections.Remove("costcentre"); }
+    if (!Model.Can("RV_VIEW")) { sections.Remove("receipts"); }
+    if (!Model.Can("CN_VIEW")) { sections.Remove("creditnotes"); }
+    if (!Model.Can("DN_VIEW")) { sections.Remove("debitnotes"); }
+    if (!Model.Can("CV_VIEW")) { sections.Remove("contras"); }
+    if (!Model.Can("PV_VIEW")) { sections.Remove("payments"); }
+    if (!Model.Can("JV_VIEW")) { sections.Remove("journals"); }
+    if (!Model.Can("GL_VIEW")) { sections.Remove("ledger"); }
+    if (!Model.Can("TB_VIEW")) { sections.Remove("trial"); }
+    if (!Model.Can("AUDIT_VIEW")) { sections.Remove("audit"); }
+    if (isAdmin) { sections.Add("settings", tr("Accounting Settings", "إعدادات المحاسبة")); sections.Add("permissions", tr("Accounting Permissions", "صلاحيات المحاسبة")); }
+    if (isAdmin) { sections.Add("salesposting", tr("Sales Posting Setup", "إعداد ترحيل المبيعات")); }
+    if (isAdmin) { sections.Add("inventoryposting", tr("Inventory Posting Setup", "إعداد ترحيل المخزون")); }
+    var groups = new[]
+    {
+        new { Title = tr("Masters & Setup", "البيانات الأساسية والإعدادات"), Keys = new[] { "setup", "createaccount", "chart", "currency", "costcentre" } },
+        new { Title = tr("Transactions", "المعاملات"), Keys = new[] { "journals", "receipts", "payments", "contras", "debitnotes", "creditnotes" } },
+        new { Title = tr("Reports & Audit", "التقارير والتدقيق"), Keys = new[] { "ledger", "trial", "audit" } },
+        new { Title = tr("Administration", "الإدارة"), Keys = new[] { "settings", "salesposting", "inventoryposting", "permissions" } }
+    };
+    var otherSections = sections.Keys.Except(groups.SelectMany(g => g.Keys)).ToArray();
+    var navGroups = groups.Concat(new[] { new { Title = tr("Other", "أخرى"), Keys = otherSections } });
+}
+
+<link href="@(Url.Content("~/Content/Accounts.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/Accounts.css")).Ticks)" rel="stylesheet" />
+<style>
+    /* Accounts navigation only; existing transaction styles remain unchanged. */
+    #accountsWorkspace.accounts-vertical-layout {
+        display: grid;
+        grid-template-columns: clamp(180px, 15vw, 215px) minmax(0, 1fr);
+        grid-template-rows: auto minmax(0, 1fr);
+        max-width: none;
+        gap: 0;
+    }
+    #accountsWorkspace.accounts-vertical-layout.is-viewport-fitted {
+        inset-inline: 0;
+        margin: 0;
+    }
+    #accountsWorkspace.accounts-vertical-layout > .accounts-header {
+        grid-column: 1 / -1;
+        grid-row: 1;
+        border-radius: 0;
+        padding-block: 8px;
+        min-width: 0;
+    }
+    #accountsWorkspace.accounts-vertical-layout > .accounts-sidebar {
+        grid-column: 1;
+        grid-row: 2;
+        display: block;
+        min-width: 0;
+        min-height: 0;
+        overflow: auto;
+        overscroll-behavior: contain;
+        padding: 8px 6px;
+        background: #f6f9fa;
+        border-inline-end: 0;
+    }
+    #accountsWorkspace.accounts-vertical-layout > .accounts-content {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        min-width: 0;
+        min-height: 0;
+        padding: 10px 12px;
+        border-radius: 0;
+    }
+    #accountsWorkspace.accounts-vertical-layout > .accounts-sidebar + .accounts-content {
+        grid-column: 2;
+    }
+    #accountsWorkspace.accounts-vertical-layout.is-viewport-fitted > .accounts-content {
+        overflow: auto;
+        overscroll-behavior: contain;
+    }
+    #accountsWorkspace .accounts-nav-group { margin: 0 0 7px; }
+    #accountsWorkspace .accounts-nav-group summary {
+        cursor: pointer;
+        padding: 7px 8px;
+        background: #e7eff3;
+        color: var(--accounts-ink);
+        font-size: .8rem;
+        font-weight: 700;
+        border-radius: 5px;
+        overflow-wrap: anywhere;
+    }
+    #accountsWorkspace .accounts-nav-group a {
+        min-height: 32px;
+        margin-top: 2px;
+        padding: 6px 8px;
+        padding-inline-start: 14px;
+        border-inline-start: 3px solid transparent;
+        border-radius: 4px;
+        font-size: .85rem;
+        line-height: 1.3;
+        overflow-wrap: anywhere;
+    }
+    #accountsWorkspace .accounts-nav-group a[aria-current="page"] {
+        border-inline-start-color: var(--accounts-accent);
+        background: var(--accounts-soft);
+        color: var(--accounts-accent);
+        font-weight: 700;
+    }
+    #accountsWorkspace .accounts-nav-group summary:focus-visible {
+        outline: 2px solid var(--accounts-accent);
+        outline-offset: 2px;
+    }
+    @@media (max-width: 767.98px) {
+        #accountsWorkspace.accounts-vertical-layout {
+            grid-template-columns: minmax(0, 1fr);
+            grid-template-rows: auto auto minmax(0, 1fr);
+        }
+        #accountsWorkspace.accounts-vertical-layout > .accounts-sidebar {
+            grid-column: 1;
+            grid-row: 2;
+            max-height: 25vh;
+            border-inline-end: 1px solid var(--accounts-line);
+        }
+        #accountsWorkspace.accounts-vertical-layout > .accounts-content { grid-column: 1; grid-row: 2 / 4; }
+        #accountsWorkspace.accounts-vertical-layout > .accounts-sidebar + .accounts-content { grid-column: 1; grid-row: 3; }
+    }
+</style>
+<div class="accounts-workspace accounts-vertical-layout" id="accountsWorkspace" dir="@(arabic ? "rtl" : "ltr")">
+    <header class="accounts-header header">
+        <div class="accounts-heading">
+            <h1>@(Model.Section == "creditnotes" ? tr("Credit Note Voucher", "إشعار دائن") : Model.Section == "debitnotes" ? tr("Debit Note Voucher", "إشعار مدين") : Model.Section == "contras" ? tr("Contra Voucher", "سند تحويل نقدي") : Model.Section == "payments" ? tr("Payment Voucher", "سند صرف") : Model.Section == "receipts" ? tr("Receipt Voucher", "سند قبض") : Model.Section == "journals" ? tr("Journal Voucher", "سند قيد") : tr("Accounts", "الحسابات"))</h1>
+            @if (companyId.HasValue)
+            {
+                <p>@(arabic ? (Model.Company.NameAr ?? Model.Company.NameEn) : (Model.Company.NameEn ?? Model.Company.NameAr))</p>
+            }
+        </div>
+        @if (companyId.HasValue)
+        {
+            <div class="accounts-currency"><span>@(arabic ? "العملة الأساسية" : "Base currency")</span><strong>KWD</strong></div>
+        }
+    </header>
+    @if (companyId.HasValue)
+    {
+        <nav class="accounts-nav accounts-sidebar" dir="@(arabic ? "rtl" : "ltr")" aria-label="@(arabic ? "أقسام الحسابات" : "Accounts sections")">
+            @foreach (var group in navGroups)
+            {
+                var keys = group.Keys.Where(key => sections.ContainsKey(key)).ToArray();
+                if (keys.Length == 0) { continue; }
+                <details class="accounts-nav-group" open="open">
+                    <summary>@group.Title</summary>
+                    @foreach (var key in keys)
+                    {
+                        var selected = Model.Section == key;
+                        var sectionUrl = key == "creditnotes" ? Url.Action("CreditNoteVoucher", new { companyId }) : key == "debitnotes" ? Url.Action("DebitNoteVoucher", new { companyId }) : key == "contras" ? Url.Action("ContraVoucher", new { companyId }) : key == "payments" ? Url.Action("PaymentVoucher", new { companyId }) : key == "receipts" ? Url.Action("ReceiptVoucher", new { companyId }) : key == "journals" ? Url.Action("JournalVoucher", new { companyId }) : Url.Action("Index", new { companyId, section = key });
+                        <a href="@sectionUrl" aria-current="@(selected ? "page" : null)">@sections[key]</a>
+                    }
+                </details>
+            }
+        </nav>
+    }
+    <div class="accounts-content" tabindex="0" role="region" aria-label="@(arabic ? "محتوى الحسابات" : "Accounts content")">
+        @if (TempData["AccountingError"] != null)
+        {
+            <div class="alert alert-danger" role="alert">@message(TempData["AccountingError"])</div>
+        }
+        @if (TempData["AccountingSuccess"] != null)
+        {
+            <div class="alert alert-success" role="status">@message(TempData["AccountingSuccess"])</div>
+        }
+        @if (!companyId.HasValue)
+        {
+            <p class="alert alert-info">Set up this store in POS Manage ? Company Info to open its accounts.</p>
+        }
+        @if (companyId.HasValue && Model.Section == "setup")
+        {
+            <div class="accounts-form" dir="@(arabic ? "rtl" : "ltr")">
+                <div class="accounts-voucher-heading mb-3">
+                    <div>
+                        <h2 class="h5">@(arabic ? "بيانات الشركة" : "Company profile")</h2>
+                        <p>@(arabic ? "البيانات من إعدادات نقاط البيع الحالية. يتم تعديلها من إدارة نقاط البيع." : "Shared POS company information. Maintain these details in the existing POS Manage company settings.")</p>
+                    </div>
+                </div>
+                @if (Model.CompanyProfile == null)
+                {
+                    <p class="alert alert-warning">@(arabic ? "لم يتم العثور على بيانات الشركة لنقطة البيع الحالية." : "No company profile found for the current POS terminal.")</p>
+                }
+                else
+                {
+                    var profile = Model.CompanyProfile;
+                    var fields = new Dictionary<string, string>
+                    {
+                        { arabic ? "اسم الشركة (إنجليزي)" : "Company name (English)", profile.NameEn },
+                        { arabic ? "اسم الشركة (عربي)" : "Company name (Arabic)", profile.NameAr },
+                        { arabic ? "الفرع (إنجليزي)" : "Branch (English)", profile.BranchEn },
+                        { arabic ? "الفرع (عربي)" : "Branch (Arabic)", profile.BranchAr },
+                        { arabic ? "العنوان (إنجليزي)" : "Address (English)", profile.AddressEn },
+                        { arabic ? "العنوان (عربي)" : "Address (Arabic)", profile.AddressAr },
+                        { arabic ? "رمز المتجر" : "Store code", profile.StoreCode },
+                        { arabic ? "رقم نقطة البيع" : "POS number", Convert.ToString(profile.PosNo) },
+                        { arabic ? "الهاتف" : "Phone", profile.Phone },
+                        { arabic ? "البريد الإلكتروني" : "Email", profile.Email },
+                        { arabic ? "واتساب" : "WhatsApp", profile.WhatsappNo },
+                        { arabic ? "العملة الأساسية" : "Base currency", "KWD" }
+                        //{ arabic ? "دقة المبالغ" : "Amount precision", arabic ? "٣ منازل عشرية" : "3 decimal places" },
+                        //{ arabic ? "الفاتورة العربية" : "Arabic invoice preference", profile.ArabicInvoice == "Y" ? (arabic ? "نعم" : "Yes") : profile.ArabicInvoice == "N" ? (arabic ? "لا" : "No") : profile.ArabicInvoice }
+                    };
+                    <div class="form-row">
+                        @foreach (var field in fields)
+                        {
+                            <div class="form-group col-md-4 col-sm-6">
+                                <label>@field.Key</label>
+                                <div class="form-control bg-white h-auto" style="overflow-wrap:anywhere;">@(string.IsNullOrWhiteSpace(field.Value) ? "—" : field.Value)</div>
+                            </div>
+                        }
+                    </div>
+                    if (!profile.HasSetup)
+                    {
+                        <p class="alert alert-warning mb-0">@(arabic ? "إعدادات نقطة البيع غير موجودة." : "POS setup is missing for this store and terminal.")</p>
+                    }
+                }
+            </div>
+            <div class="accounts-section-heading">
+                <div><h2 class="h5">@tr("Financial years", "السنوات المالية")</h2><p>@tr("Define fiscal date ranges before creating accounting periods. Existing periods retain their IDs and lock status.", "حدد نطاق السنة المالية قبل إنشاء الفترات. تبقى معرفات الفترات الحالية وحالة إغلاقها كما هي.")</p></div>
+            </div>
+            if (Model.Can(Model.EditYear == null ? "FY_ADD" : "FY_EDIT"))
+            {
+                var editYear = Model.EditYear;
+                var yearDatesLocked = editYear != null && Model.Periods.Any(x => x.FinancialYearId == editYear.Id);
+                using (Html.BeginForm(editYear == null ? "CreateFinancialYear" : "EditFinancialYear", "Accounts", FormMethod.Post, new { @class = "accounts-form", data_enter_flow = "true" }))
+                {
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="companyId" value="@companyId" />
+                    if (editYear != null) { <input type="hidden" name="financialYearId" value="@editYear.Id" /> }
+                    <div class="form-row align-items-end">
+                        <div class="form-group col-md-3"><label for="fyNameEn">@tr("Year name (English)", "اسم السنة (إنجليزي)")</label><input class="form-control" id="fyNameEn" name="nameEn" maxlength="80" value="@(editYear == null ? "" : editYear.NameEn)" placeholder="FY 2026" required /></div>
+                        <div class="form-group col-md-3"><label for="fyNameAr">@tr("Year name (Arabic)", "اسم السنة (عربي)")</label><input class="form-control" id="fyNameAr" name="nameAr" dir="rtl" maxlength="80" value="@(editYear == null ? "" : editYear.NameAr)" placeholder="السنة المالية 2026" required /></div>
+                        <div class="form-group col-md-2"><label for="fyStart">@tr("From", "من")</label><input class="form-control" id="fyStart" value="@(editYear == null ? "" : editYear.StartDate.ToString("dd-MM-yyyy", System.Globalization.CultureInfo.InvariantCulture))" readonly="@(yearDatesLocked ? "readonly" : null)" name="startDate" data-pos-date dir="ltr" inputmode="numeric" pattern="[0-9]{2}-[0-9]{2}-[0-9]{4}" placeholder="dd-MM-yyyy" maxlength="10" autocomplete="off" required /></div>
+                        <div class="form-group col-md-2"><label for="fyEnd">@tr("To", "إلى")</label><input class="form-control" id="fyEnd" value="@(editYear == null ? "" : editYear.EndDate.ToString("dd-MM-yyyy", System.Globalization.CultureInfo.InvariantCulture))" readonly="@(yearDatesLocked ? "readonly" : null)" name="endDate" data-pos-date dir="ltr" inputmode="numeric" pattern="[0-9]{2}-[0-9]{2}-[0-9]{4}" placeholder="dd-MM-yyyy" maxlength="10" autocomplete="off" required /></div>
+                        <div class="form-group col-md-2"><button class="btn btn-success" type="submit">@(editYear == null ? tr("Add year", "إضافة سنة") : tr("Save year", "حفظ السنة"))</button></div>
+                    </div>
+                    if (editYear != null)
+                    {
+                        <div class="accounts-actions"><a href="@Url.Action("Index", new { companyId, section = "setup" })" class="btn btn-outline-secondary btn-sm">@tr("Cancel edit", "إلغاء التعديل")</a></div>
+                        if (yearDatesLocked) { <p class="accounts-help">@tr("Year dates are fixed once periods exist; names can still be updated.", "تواريخ السنة ثابتة بعد إنشاء الفترات؛ يمكن تحديث الأسماء.")</p> }
+                    }
+                }
+            }
+            <div class="table-responsive"><table class="table table-sm">
+                <thead><tr><th>@tr("Financial year", "السنة المالية")</th><th>@tr("From", "من")</th><th>@tr("To", "إلى")</th><th>@tr("Periods", "الفترات")</th><th>@tr("Locked periods", "الفترات المغلقة")</th><th>@tr("Actions", "الإجراءات")</th></tr></thead>
+                <tbody>
+                @foreach (var year in Model.FinancialYears)
+                {
+                    var periods = Model.Periods.Where(x => x.FinancialYearId == year.Id).ToList();
+                    <tr><td><strong>@(arabic ? year.NameAr : year.NameEn)</strong></td><td dir="ltr">@year.StartDate.ToString("dd-MM-yyyy", System.Globalization.CultureInfo.InvariantCulture)</td><td dir="ltr">@year.EndDate.ToString("dd-MM-yyyy", System.Globalization.CultureInfo.InvariantCulture)</td><td>@periods.Count</td><td>@periods.Count(x => x.IsLocked)</td><td>
+                        @if (Model.Can("FY_EDIT"))
+                        {
+                            <a class="btn btn-outline-secondary btn-sm mb-1" href="@Url.Action("Index", new { companyId, section = "setup", editYearId = year.Id })">@tr("Edit", "تعديل")</a>
+                        }
+                        @if (Model.Can("PERIOD_GENERATE") && periods.Count == 0)
+                        {
+                            using (Html.BeginForm("GenerateMonthlyPeriods", "Accounts", FormMethod.Post))
+                            {
+                                @Html.AntiForgeryToken()<input type="hidden" name="companyId" value="@companyId" /><input type="hidden" name="financialYearId" value="@year.Id" />
+                                <button class="btn btn-outline-secondary btn-sm" type="submit">@tr("Generate monthly periods", "إنشاء فترات شهرية")</button>
+                            }
+                        }
+                    </td></tr>
+                }
+                @if (Model.FinancialYears.Count == 0)
+                { <tr><td colspan="6" class="accounts-empty">@tr("No financial years configured. An administrator must add one.", "لا توجد سنوات مالية. يجب على المسؤول إضافة سنة.")</td></tr> }
+                </tbody>
+            </table></div>
+            if (Model.Periods.Any(x => !x.FinancialYearId.HasValue))
+            { <p class="alert alert-info">@tr("Legacy periods without a financial year remain usable. Creating a year links existing periods fully contained within its dates; overlapping boundary periods must be reviewed first.", "تبقى الفترات القديمة دون سنة مالية قابلة للاستخدام. يتم ربط الفترات الواقعة بالكامل ضمن السنة الجديدة؛ يجب مراجعة الفترات المتقاطعة مع حدودها أولاً.")</p> }
+            <h2 class="h5">@(arabic ? "الفترات المحاسبية" : "Accounting periods")</h2>
+            if (Model.Can("PERIOD_ADD"))
+            {
+            using (Html.BeginForm("CreatePeriod", "Accounts", FormMethod.Post, new { @class = "accounts-form", data_enter_flow = "true" }))
+            {
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="companyId" value="@companyId" />
+                <div class="form-row align-items-end">
+                    <div class="form-group col-md-3"><label for="financialYearId">@tr("Financial year", "السنة المالية")</label><select class="form-control" id="financialYearId" name="financialYearId" required><option value="">@tr("Select year", "اختر السنة")</option>@foreach (var year in Model.FinancialYears) { <option value="@year.Id">@(arabic ? year.NameAr : year.NameEn) — @year.StartDate.ToString("dd-MM-yyyy", System.Globalization.CultureInfo.InvariantCulture) / @year.EndDate.ToString("dd-MM-yyyy", System.Globalization.CultureInfo.InvariantCulture)</option> }</select></div>
+                    <div class="form-group col-md-3"><label for="periodName">@(arabic ? "اسم الفترة" : "Period name")</label><input class="form-control" id="periodName" name="name" maxlength="80" required /></div>
+                    <div class="form-group col-md-2"><label for="startDate">@(arabic ? "من" : "From")</label><input class="form-control" type="text" data-pos-date dir="ltr" inputmode="numeric" pattern="[0-9]{2}-[0-9]{2}-[0-9]{4}" placeholder="dd-MM-yyyy" maxlength="10" autocomplete="off" id="startDate" name="startDate" required /></div>
+                    <div class="form-group col-md-2"><label for="endDate">@(arabic ? "إلى" : "To")</label><input class="form-control" type="text" data-pos-date dir="ltr" inputmode="numeric" pattern="[0-9]{2}-[0-9]{2}-[0-9]{4}" placeholder="dd-MM-yyyy" maxlength="10" autocomplete="off" id="endDate" name="endDate" required /></div>
+                    <div class="form-group col-md-2"><button class="btn btn-success" type="submit" disabled="@(Model.FinancialYears.Count == 0 ? "disabled" : null)">@(arabic ? "إضافة فترة" : "Add period")</button></div>
+                </div>
+            }
+            }
+            <div class="table-responsive"><table class="table table-sm table-bordered">
+                <thead class="thead-light"><tr><th>@tr("Financial year", "السنة المالية")</th><th>@(arabic ? "الفترة" : "Period")</th><th>@(arabic ? "من" : "From")</th><th>@(arabic ? "إلى" : "To")</th><th>@(arabic ? "الحالة" : "Status")</th><th>@(arabic ? "الإجراء" : "Action")</th></tr></thead>
+                <tbody>
+                @foreach (var period in Model.Periods ?? new List<POS.Models.AccountingPeriod>())
+                {
+                    <tr>
+                        <td>@(Model.FinancialYears.Where(y => y.Id == period.FinancialYearId).Select(y => arabic ? y.NameAr : y.NameEn).FirstOrDefault() ?? tr("Legacy / unassigned", "قديمة / غير مرتبطة"))</td><td>@period.Name</td><td>@period.StartDate.ToString("dd-MM-yyyy", System.Globalization.CultureInfo.InvariantCulture)</td><td>@period.EndDate.ToString("dd-MM-yyyy", System.Globalization.CultureInfo.InvariantCulture)</td>
+                        <td><span class="accounts-status @(period.IsLocked ? "is-neutral" : "is-positive")">@(period.IsLocked ? (arabic ? "مغلقة" : "Locked") : (arabic ? "مفتوحة" : "Open"))</span></td>
+                        <td>
+                        @if (Model.Can("PERIOD_LOCK"))
+                        {
+                            using (Html.BeginForm("SetPeriodLock", "Accounts", FormMethod.Post, new { data_enter_flow = "true" }))
+                            {
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="companyId" value="@companyId" />
+                                <input type="hidden" name="periodId" value="@period.Id" />
+                                <input type="hidden" name="locked" value="@(!period.IsLocked ? "true" : "false")" />
+                                <button type="submit" class="btn btn-outline-secondary btn-sm">@(period.IsLocked ? (arabic ? "إعادة فتح" : "Reopen") : (arabic ? "إغلاق" : "Lock"))</button>
+                            }
+                        }
+                        </td>
+                    </tr>
+                }
+                @if (Model.Periods == null || Model.Periods.Count == 0)
+                {
+                    <tr><td class="accounts-empty" colspan="6">@(arabic ? "لا توجد فترات محاسبية بعد." : "No accounting periods yet.")</td></tr>
+                }
+                </tbody>
+            </table></div>
+        }
+        else if (companyId.HasValue && (Model.Section == "chart" || Model.Section == "createaccount"))
+        {
+            var edit = Model.EditAccount;
+            var chart = Model.ChartAccounts;
+            var typeNames = new Dictionary<string, string> { { "Asset", tr("Asset", "أصول") }, { "Liability", tr("Liability", "خصوم") }, { "Equity", tr("Equity", "حقوق الملكية") }, { "Revenue", tr("Revenue", "إيرادات") }, { "Expense", tr("Expense", "مصروفات") } };
+            if (Model.Section == "chart")
+            {
+            <div class="accounts-section-heading"><div><h2 class="h5">@tr("Chart of Accounts", "دليل الحسابات")</h2><p>@tr("Manage the account hierarchy and ledger attributes for this store.", "إدارة هيكل الحسابات وخصائص دفتر الأستاذ لهذا المتجر.")</p></div></div>
+            <div class="accounts-summary">
+                <div><span>@tr("Total accounts", "إجمالي الحسابات")</span><strong>@chart.Count</strong></div>
+                <div><span>@tr("Groups", "المجموعات")</span><strong>@chart.Count(a => a.IsGroup)</strong></div>
+                <div><span>@tr("Ledgers", "الحسابات الفرعية")</span><strong>@chart.Count(a => !a.IsGroup)</strong></div>
+                <div><span>@tr("Inactive", "غير نشطة")</span><strong>@chart.Count(a => !a.IsActive)</strong></div>
+            </div>
+            if (Model.Can("COA_STARTER") && chart.Count == 0)
+            {
+                <div class="accounts-form">
+                    <h3 class="h6">@tr("Optional retail starter chart", "دليل حسابات أولي اختياري")</h3>
+                    <p>@tr("Create 23 bilingual groups and ledgers for assets, liabilities, equity, revenue and expenses. No balances or POS posting rules are created. Review the suggested accounts with your accountant.", "إنشاء 23 مجموعة وحساباً باللغتين للأصول والخصوم وحقوق الملكية والإيرادات والمصروفات. لا يتم إنشاء أرصدة أو قواعد ترحيل لنقاط البيع. راجع الحسابات المقترحة مع المحاسب.")</p>
+                    @using (Html.BeginForm("CreateStarterChart", "Accounts", FormMethod.Post))
+                    {
+                        @Html.AntiForgeryToken()<input type="hidden" name="companyId" value="@companyId" />
+                        <button type="submit" class="btn btn-outline-secondary">@tr("Create starter chart", "إنشاء دليل الحسابات الأولي")</button>
+                    }
+                </div>
+            }
+            }
+            if (Model.Section == "createaccount" && Model.Can(edit == null ? "COA_ADD" : "COA_EDIT"))
+            {
+            <div class="accounts-form">
+                <h3 class="h6">@(edit == null ? tr("New account / group", "حساب / مجموعة جديدة") : tr("Edit ledger details", "تعديل بيانات الحساب"))</h3>
+                @using (Html.BeginForm(edit == null ? "CreateAccount" : "EditAccount", "Accounts", FormMethod.Post, new { data_enter_flow = "true", id = "coaForm" }))
+                {
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="companyId" value="@companyId" />
+                    if (edit != null) { <input type="hidden" name="accountId" value="@edit.Id" /> }
+                    <div class="form-row">
+                        <div class="form-group col-md-2"><label for="code">@tr("Code", "الرمز")</label><input class="form-control" id="code" name="code" dir="ltr" maxlength="30" value="@(edit == null ? "" : edit.Code)" readonly="@(edit != null ? "readonly" : null)" required /></div>
+                        <div class="form-group col-md-5"><label for="nameEn">@tr("English name", "الاسم بالإنجليزية")</label><input class="form-control" id="nameEn" name="nameEn" maxlength="150" value="@(edit == null ? "" : edit.NameEn)" required /></div>
+                        <div class="form-group col-md-5"><label for="nameAr">@tr("Arabic name", "الاسم بالعربية")</label><input class="form-control" id="nameAr" name="nameAr" dir="rtl" maxlength="150" value="@(edit == null ? "" : edit.NameAr)" required /></div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group col-md-3"><label for="accountType">@tr("Account type", "نوع الحساب")</label><select class="form-control" name="accountType" id="accountType" disabled="@(edit != null ? "disabled" : null)">@foreach (var t in AccountsController.AccountTypes) { <option value="@t" selected="@(edit != null && edit.AccountType == t ? "selected" : null)">@typeNames[t]</option> }</select></div>
+                        <div class="form-group col-md-5"><label for="parentId">@tr("Parent group", "المجموعة الرئيسية")</label><select class="form-control" name="parentId" id="parentId" disabled="@(edit != null ? "disabled" : null)"><option value="">@tr("Root / no parent", "جذر / دون مجموعة")</option>@foreach (var a in chart.Where(a => a.IsGroup && (a.IsActive || (edit != null && edit.ParentId == a.Id)))) { <option value="@a.Id" data-type="@a.AccountType" selected="@(edit != null && edit.ParentId == a.Id ? "selected" : null)">@a.Code — @(arabic ? a.NameAr : a.NameEn)</option> }</select></div>
+                        <div class="form-group col-md-2"><label for="normalBalance">@tr("Normal balance", "طبيعة الرصيد")</label><select class="form-control" id="normalBalance" name="normalBalance"><option value="Debit" selected="@(edit == null || edit.NormalBalance == "Debit" ? "selected" : null)">@tr("Debit", "مدين")</option><option value="Credit" selected="@(edit != null && edit.NormalBalance == "Credit" ? "selected" : null)">@tr("Credit", "دائن")</option></select></div>
+                        <div class="form-group col-md-2"><label for="cashBankType">@tr("Cash / bank", "نقد / بنك")</label><select class="form-control" name="cashBankType" id="cashBankType"><option value="None">@tr("None", "لا يوجد")</option><option value="Cash" selected="@(edit != null && edit.CashBankType == "Cash" ? "selected" : null)">@tr("Cash", "نقد")</option><option value="Bank" selected="@(edit != null && edit.CashBankType == "Bank" ? "selected" : null)">@tr("Bank", "بنك")</option></select></div>
+                    </div>
+                    <div class="form-row align-items-end">
+                        <div class="form-group col-md-4"><label for="taxTreatment">@tr("Tax treatment (optional)", "المعاملة الضريبية (اختياري)")</label><input class="form-control" name="taxTreatment" id="taxTreatment" maxlength="80" value="@(edit == null ? "" : edit.TaxTreatment)" /></div>
+                        <div class="form-group col-md-4"><label>@tr("Classification", "التصنيف")</label><div><label class="accounts-check"><input type="checkbox" id="isGroup" name="isGroup" value="true" checked="@(edit != null && edit.IsGroup ? "checked" : null)" disabled="@(edit != null ? "disabled" : null)" /> @tr("Account group", "مجموعة حسابات")</label><label class="accounts-check"><input type="checkbox" id="isControl" name="isControl" value="true" checked="@(edit != null && edit.IsControl ? "checked" : null)" /> @tr("Control account", "حساب رقابي")</label></div></div>
+                        <div class="form-group col-md-4 accounts-actions"><span class="accounts-status is-neutral">KWD</span><button type="submit" class="btn btn-success">@(edit == null ? tr("Add account", "إضافة حساب") : tr("Save changes", "حفظ التغييرات"))</button>@if (edit != null) { <a class="btn btn-outline-secondary" href="@Url.Action("Index", new { companyId, section = "chart" })">@tr("Cancel", "إلغاء")</a> }</div>
+                    </div>
+                    if (edit != null) { <p class="accounts-help">@tr("Code, type and parent are preserved to protect existing financial records.", "يتم الحفاظ على الرمز والنوع والمجموعة الرئيسية لحماية السجلات المالية الحالية.")</p> }
+                }
+            </div>
+            }
+            if (Model.Section == "chart")
+            {
+            <div class="accounts-chart-toolbar"><div><label for="coaSearch">@tr("Search accounts", "بحث الحسابات")</label><input type="search" class="form-control" id="coaSearch" placeholder="@tr("Code or account name", "الرمز أو اسم الحساب")" /></div><div class="accounts-actions"><button type="button" class="btn btn-outline-secondary btn-sm" id="coaExpand">@tr("Expand all", "توسيع الكل")</button><button type="button" class="btn btn-outline-secondary btn-sm" id="coaCollapse">@tr("Collapse all", "طي الكل")</button></div></div>
+            <div class="table-responsive"><table class="table table-sm accounts-tree" id="coaTree">
+                <thead><tr><th>@tr("Account hierarchy", "هيكل الحسابات")</th><th>@tr("Arabic name", "الاسم بالعربية")</th><th>@tr("Type", "النوع")</th><th>@tr("Normal balance", "طبيعة الرصيد")</th><th>@tr("Status", "الحالة")</th><th>@tr("Actions", "الإجراءات")</th></tr></thead>
+                <tbody>
+                @foreach (var a in chart)
+                {
+                    <tr data-id="@a.Id" data-parent="@(a.ParentId ?? 0)" data-group="@(a.IsGroup ? "1" : "0")" data-search="@(a.Code + " " + a.NameEn + " " + a.NameAr)" class="@(a.IsGroup ? "accounts-tree-group" : "")">
+                        <td><div class="accounts-tree-node" style="padding-inline-start:@(Math.Min(a.Depth, 12) * 18)px">
+                            @if (a.IsGroup) { <button type="button" class="accounts-tree-toggle" aria-expanded="true" aria-label="@tr("Toggle group", "توسيع أو طي المجموعة")">−</button> } else { <span class="accounts-tree-leaf">•</span> }
+                            <span><strong dir="ltr">@a.Code</strong> — @a.NameEn <small>@(a.IsGroup ? tr("Group", "مجموعة") : tr("Ledger", "حساب"))</small></span></div></td>
+                        <td dir="rtl">@a.NameAr</td><td>@typeNames[a.AccountType]
+                            @if (a.IsControl) { <small class="d-block text-muted">@tr("Control", "رقابي")</small> }
+                            @if (a.CashBankType != "None") { <small class="d-block text-muted">@(a.CashBankType == "Cash" ? tr("Cash", "نقد") : tr("Bank", "بنك"))</small> }
+                        </td><td>@(a.NormalBalance == "Debit" ? tr("Debit", "مدين") : tr("Credit", "دائن"))</td>
+                        <td><span class="accounts-status @(a.IsActive ? "is-positive" : "is-neutral")">@(a.IsActive ? tr("Active", "نشط") : tr("Inactive", "غير نشط"))</span></td>
+                        <td>@if ((Model.Can("COA_EDIT") || Model.Can("COA_STATUS"))) { <div class="accounts-actions">@if (Model.Can("COA_EDIT")) { <a class="btn btn-outline-secondary btn-sm" href="@Url.Action("Index", new { companyId, section = "createaccount", editAccountId = a.Id })">@tr("Edit", "تعديل")</a> }
+                            @if (Model.Can("COA_STATUS")) { using (Html.BeginForm("SetAccountActive", "Accounts", FormMethod.Post))
+                            {
+                                @Html.AntiForgeryToken()<input type="hidden" name="companyId" value="@companyId" /><input type="hidden" name="accountId" value="@a.Id" /><input type="hidden" name="active" value="@(!a.IsActive ? "true" : "false")" />
+                                <button class="btn btn-outline-secondary btn-sm" type="submit">@(a.IsActive ? tr("Deactivate", "تعطيل") : tr("Activate", "تنشيط"))</button>
+                            } }</div> }</td>
+                    </tr>
+                }
+                @if (chart.Count == 0) { <tr><td colspan="6" class="accounts-empty">@tr("No accounts yet. Create root groups and then add their ledger accounts.", "لا توجد حسابات. أنشئ المجموعات الرئيسية ثم الحسابات التابعة لها.")</td></tr> }
+                <tr id="coaNoMatch" hidden><td colspan="6" class="accounts-empty">@tr("No matching accounts.", "لا توجد حسابات مطابقة.")</td></tr>
+                </tbody>
+            </table></div>
+            <script>
+                (function () {
+                    var rows = Array.prototype.slice.call(document.querySelectorAll('#coaTree tbody tr[data-id]'));
+                    var lookup = {}, collapsed = {};
+                    rows.forEach(function (r) { lookup[r.getAttribute('data-id')] = r; });
+                    var search = document.getElementById('coaSearch');
+                    function parents(r, callback) {
+                        var visited = {}, id = r.getAttribute('data-parent');
+                        while (lookup[id] && !visited[id]) { visited[id] = true; callback(id); id = lookup[id].getAttribute('data-parent'); }
+                    }
+                    function refresh() {
+                        var term = search.value.trim().toLowerCase(), visible = {}, count = 0;
+                        if (term) rows.forEach(function (r) { if (r.getAttribute('data-search').toLowerCase().indexOf(term) >= 0) { visible[r.getAttribute('data-id')] = true; parents(r, function (id) { visible[id] = true; }); } });
+                        rows.forEach(function (r) {
+                            var id = r.getAttribute('data-id'), hide = term ? !visible[id] : false;
+                            if (!term) parents(r, function (p) { if (collapsed[p]) hide = true; });
+                            r.hidden = hide; if (!hide) count++;
+                            var b = r.querySelector('.accounts-tree-toggle');
+                            if (b) { b.textContent = collapsed[id] && !term ? '+' : '−'; b.setAttribute('aria-expanded', collapsed[id] && !term ? 'false' : 'true'); b.disabled = !!term; }
+                        });
+                        document.getElementById('coaNoMatch').hidden = !term || count > 0;
+                    }
+                    rows.forEach(function (r) { var b = r.querySelector('.accounts-tree-toggle'); if (b) b.addEventListener('click', function () { var id = r.getAttribute('data-id'); collapsed[id] = !collapsed[id]; refresh(); }); });
+                    search.addEventListener('input', refresh);
+                    document.getElementById('coaExpand').addEventListener('click', function () { collapsed = {}; refresh(); });
+                    document.getElementById('coaCollapse').addEventListener('click', function () { rows.forEach(function (r) { if (r.getAttribute('data-group') === '1') collapsed[r.getAttribute('data-id')] = true; }); search.value = ''; refresh(); });
+                    refresh();
+                })();
+            </script>
+            }
+            if (Model.Section == "createaccount")
+            {
+            <script>
+                (function () {
+                    var type = document.getElementById('accountType'), parent = document.getElementById('parentId'), group = document.getElementById('isGroup'), cash = document.getElementById('cashBankType'), control = document.getElementById('isControl');
+                    if (!type || !parent || !group || !cash || !control) { return; }
+                    function filterParents() { if (parent.disabled) return; Array.prototype.forEach.call(parent.options, function (o) { if (o.value) { o.hidden = o.getAttribute('data-type') !== type.value; o.disabled = o.hidden; } }); if (parent.options[parent.selectedIndex] && parent.options[parent.selectedIndex].disabled) parent.value = ''; }
+                    function classify() { var blocked = group.checked || type.value !== 'Asset'; if (blocked) cash.value = 'None'; cash.options[1].disabled = blocked; cash.options[2].disabled = blocked; if (group.checked) control.checked = false; control.disabled = group.checked; }
+                    type.addEventListener('change', function () { document.getElementById('normalBalance').value = type.value === 'Asset' || type.value === 'Expense' ? 'Debit' : 'Credit'; filterParents(); classify(); });
+                    group.addEventListener('change', classify); filterParents(); classify();
+                })();
+            </script>
+            }
+        }
+        else if (companyId.HasValue && Model.Section == "currency")
+        {
+            <div class="accounts-voucher-heading"><div><h2 class="h5">@tr("Currency Master", "دليل العملات")</h2><p>@tr("Base currency: KWD (3 decimals). Foreign rates are maintained manually; journals remain in KWD.", "العملة الأساسية: الدينار الكويتي (ثلاث منازل). الأسعار يدوية والقيود بالدينار الكويتي.")</p></div></div>
+            if (Model.Can("CURRENCY_MANAGE"))
+            {
+                using (Html.BeginForm("SaveCurrency", "Accounts", FormMethod.Post, new { @class = "accounts-form", data_enter_flow = "true" }))
+                {
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="companyId" value="@companyId" />
+                    <div class="form-row">
+                        <div class="form-group col-md-2"><label for="accCurrencyCode">@tr("Currency code", "رمز العملة")</label><input type="hidden" id="accCurrencyOriginal" name="originalCode" /><input id="accCurrencyCode" name="code" class="form-control" maxlength="3" pattern="[A-Za-z]{3}" required /></div>
+                        <div class="form-group col-md-3"><label for="accCurrencyEn">@tr("English name", "الاسم الإنجليزي")</label><input id="accCurrencyEn" name="nameEn" class="form-control" maxlength="80" required /></div>
+                        <div class="form-group col-md-3"><label for="accCurrencyAr">@tr("Arabic name", "الاسم العربي")</label><input id="accCurrencyAr" name="nameAr" class="form-control" maxlength="80" required /></div>
+                        <div class="form-group col-md-2"><label for="accCurrencyPrecision">@tr("Decimals", "المنازل العشرية")</label><input id="accCurrencyPrecision" name="precision" class="form-control" type="number" min="0" max="4" value="2" required /></div>
+                        <div class="form-group col-md-2"><label><input id="accCurrencyActive" name="active" type="checkbox" value="true" checked /> @tr("Active", "نشط")</label></div>
+                    </div>
+                    <button class="btn btn-success" type="submit">@tr("Save currency", "حفظ العملة")</button>
+                    <button class="btn btn-outline-secondary" type="reset">@tr("Clear", "مسح")</button>
+                    <p class="small text-muted">@tr("Use Edit to update an existing code.", "استخدم تعديل لتحديث رمز موجود.")</p>
+                }
+            }
+            <div class="table-responsive"><table class="table table-sm table-bordered"><thead class="thead-light"><tr><th>@tr("Code", "الرمز")</th><th>@tr("English", "الإنجليزية")</th><th>@tr("Arabic", "العربية")</th><th>@tr("Decimals", "المنازل")</th><th>@tr("Status", "الحالة")</th><th>@tr("Action", "الإجراء")</th></tr></thead><tbody>
+                <tr><td>KWD</td><td>Kuwaiti Dinar</td><td>دينار كويتي</td><td>3</td><td>@tr("Base / Active", "أساسية / نشطة")</td><td>—</td></tr>
+                @foreach (var c in Model.Currencies)
+                {
+                    <tr><td>@c.Code</td><td>@c.NameEn</td><td>@c.NameAr</td><td>@c.Precision</td><td>@(c.IsActive ? tr("Active", "نشط") : tr("Inactive", "غير نشط"))</td><td>@if (Model.Can("CURRENCY_MANAGE")) { <button type="button" class="btn btn-sm btn-outline-secondary acc-master-edit" data-prefix="accCurrency" data-code="@c.Code" data-en="@c.NameEn" data-ar="@c.NameAr" data-active="@(c.IsActive ? "true" : "false")" data-precision="@c.Precision">@tr("Edit", "تعديل")</button> }</td></tr>
+                }
+            </tbody></table></div>
+            <h2 class="h5 mt-4">@tr("Exchange Rates", "أسعار الصرف")</h2>
+            <p class="text-muted">@tr("Enter KWD per one unit of foreign currency. Example: 1 USD = 0.307 KWD (illustrative only).", "أدخل قيمة الدينار لكل وحدة عملة أجنبية. مثال توضيحي: دولار واحد = 0.307 دينار.")</p>
+            if (Model.Can("RATE_ADD") && Model.Currencies.Any(c => c.IsActive))
+            {
+                using (Html.BeginForm("SaveExchangeRate", "Accounts", FormMethod.Post, new { @class = "accounts-form", data_enter_flow = "true" }))
+                {
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="companyId" value="@companyId" />
+                    <div class="form-row"><div class="form-group col-md-4"><label for="accRateCode">@tr("Currency", "العملة")</label><select id="accRateCode" name="code" class="form-control" required><option value="">@tr("Select", "اختر")</option>@foreach (var c in Model.Currencies.Where(c => c.IsActive)) { <option value="@c.Code">@c.Code</option> }</select></div>
+                    <div class="form-group col-md-4"><label for="accRateDate">@tr("Effective date", "تاريخ السريان")</label><input id="accRateDate" name="rateDate" class="form-control" type="text" data-pos-date dir="ltr" maxlength="10" placeholder="dd-MM-yyyy" value="@DateTime.Today.ToString("dd-MM-yyyy")" required /></div>
+                    <div class="form-group col-md-4"><label for="accRateValue">@tr("Rate to KWD", "السعر بالدينار")</label><input id="accRateValue" name="rateToKwd" class="form-control" type="number" step="0.0000000001" min="0.0000000001" required /></div></div>
+                    <button class="btn btn-success" type="submit">@tr("Add rate", "إضافة سعر")</button>
+                }
+            }
+            <div class="table-responsive"><table class="table table-sm table-bordered"><thead class="thead-light"><tr><th>@tr("Currency", "العملة")</th><th>@tr("Date", "التاريخ")</th><th>@tr("KWD per unit", "دينار لكل وحدة")</th></tr></thead><tbody>
+                @foreach (var rate in Model.Rates.Take(25)) { <tr><td>@rate.Code</td><td>@rate.RateDate.ToString("dd-MM-yyyy")</td><td>@rate.RateToKwd.ToString("0.##########", System.Globalization.CultureInfo.InvariantCulture)</td></tr> }
+                @if (!Model.Rates.Any()) { <tr><td colspan="3">@tr("No rates entered.", "لا توجد أسعار.")</td></tr> }
+            </tbody></table></div>
+            if (Model.Page > 1) { @Html.ActionLink(tr("Previous", "السابق"), "Index", new { companyId, section = "currency", page = Model.Page - 1 }, new { @class = "btn btn-outline-secondary btn-sm" }) }
+            if (Model.Rates.Count > 25) { @Html.ActionLink(tr("Next", "التالي"), "Index", new { companyId, section = "currency", page = Model.Page + 1 }, new { @class = "btn btn-outline-secondary btn-sm" }) }
+        }
+        else if (companyId.HasValue && Model.Section == "costcentre")
+        {
+            <div class="accounts-voucher-heading"><div><h2 class="h5">@tr("Cost Centre Master", "دليل مراكز التكلفة")</h2><p>@tr("Configure reporting dimensions for future voucher allocation. Existing POS departments are unchanged.", "إعداد مراكز التقارير لتوزيع السندات لاحقاً. أقسام نقاط البيع الحالية لا تتغير.")</p></div></div>
+            if (Model.Can("CENTRE_MANAGE"))
+            {
+                using (Html.BeginForm("SaveCostCentre", "Accounts", FormMethod.Post, new { @class = "accounts-form", data_enter_flow = "true" }))
+                {
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="companyId" value="@companyId" />
+                    <div class="form-row"><div class="form-group col-md-3"><label for="accCentreCode">@tr("Code", "الرمز")</label><input type="hidden" id="accCentreOriginal" name="originalCode" /><input id="accCentreCode" name="code" class="form-control" maxlength="30" required /></div>
+                    <div class="form-group col-md-4"><label for="accCentreEn">@tr("English name", "الاسم الإنجليزي")</label><input id="accCentreEn" name="nameEn" class="form-control" maxlength="100" required /></div>
+                    <div class="form-group col-md-4"><label for="accCentreAr">@tr("Arabic name", "الاسم العربي")</label><input id="accCentreAr" name="nameAr" class="form-control" maxlength="100" required /></div>
+                    <div class="form-group col-md-1"><label><input id="accCentreActive" name="active" type="checkbox" value="true" checked /> @tr("Active", "نشط")</label></div></div>
+                    <button class="btn btn-success" type="submit">@tr("Save cost centre", "حفظ مركز التكلفة")</button> <button type="reset" class="btn btn-outline-secondary">@tr("Clear", "مسح")</button>
+                }
+            }
+            <div class="table-responsive"><table class="table table-sm table-bordered"><thead class="thead-light"><tr><th>@tr("Code", "الرمز")</th><th>@tr("English", "الإنجليزية")</th><th>@tr("Arabic", "العربية")</th><th>@tr("Status", "الحالة")</th><th>@tr("Action", "الإجراء")</th></tr></thead><tbody>
+                @foreach (var c in Model.CostCentres) { <tr><td>@c.Code</td><td>@c.NameEn</td><td>@c.NameAr</td><td>@(c.IsActive ? tr("Active", "نشط") : tr("Inactive", "غير نشط"))</td><td>@if (Model.Can("CENTRE_MANAGE")) { <button type="button" class="btn btn-sm btn-outline-secondary acc-master-edit" data-prefix="accCentre" data-code="@c.Code" data-en="@c.NameEn" data-ar="@c.NameAr" data-active="@(c.IsActive ? "true" : "false")">@tr("Edit", "تعديل")</button> }</td></tr> }
+                @if (!Model.CostCentres.Any()) { <tr><td colspan="5">@tr("No cost centres yet.", "لا توجد مراكز تكلفة.")</td></tr> }
+            </tbody></table></div>
+        }
+        else if (companyId.HasValue && Model.Section == "inventoryposting" && isAdmin && !Model.InventoryPostingSchemaInstalled)
+        {
+            <p>@tr("Install AddInventoryPostingAccounts.sql to configure inventory posting ledgers.", "نفّذ برنامج إعداد حسابات ترحيل المخزون لتكوين الحسابات.")</p>
+        }
+        else if (companyId.HasValue && (Model.Section == "salesposting" || Model.Section == "inventoryposting") && isAdmin)
+        {
+            var inventoryPosting = Model.Section == "inventoryposting";
+            <h2 class="h5">@sections[Model.Section]</h2>
+            <p><strong>@tr("Store Code", "رمز المخزن")</strong> <bdi>@Convert.ToString(Session["StoreCode"])</bdi></p>
+            <p>@(inventoryPosting
+                ? tr("Select detail ledgers for this store’s purchases, purchase returns, opening stock, damage and transfers. This form saves mappings only.", "اختر الحسابات التفصيلية لمشتريات هذا المخزن ومرتجعاتها والمخزون الافتتاحي والتالف والتحويلات. تحفظ هذه الشاشة ربط الحسابات فقط.")
+                : tr("Choose existing detail ledgers for this store. Map the payment methods you accept before enabling automatic posting.", "اختر حسابات تفصيلية موجودة لهذا المخزن. اربط طرق الدفع التي تقبلها قبل تفعيل الترحيل التلقائي."))</p>
+            var labels = new Dictionary<string, string>
+            {
+                { "Sales", tr("Sales", "المبيعات") }, { "SalesReturn", tr("Sales Returns", "مرتجعات المبيعات") },
+                { "Cash", tr("Cash", "النقدية") }, { "Knet", tr("Knet Clearing", "تسوية كي نت") },
+                { "Link", tr("Payment Link Clearing", "تسوية روابط الدفع") },
+                { "Inventory", tr("Inventory Asset", "أصل المخزون") },
+                { "SupplierPayable", tr("Supplier Payables", "ذمم الموردين") },
+                { "OpeningStockOffset", tr("Opening Stock Offset", "الحساب المقابل للمخزون الافتتاحي") },
+                { "DamageExpense", tr("Stock Damage Expense", "مصروف تلف المخزون") },
+                { "TransferClearing", tr("Inter-store Transfer Clearing", "تسوية التحويلات بين المخازن") }
+            };
+            var roles = inventoryPosting ? AccountsController.InventoryPostingRoles : AccountsController.SalesPostingRoles;
+            var ledgers = Model.ChartAccounts.Where(a => a.IsActive && !a.IsGroup).ToList();
+            using (Html.BeginForm(inventoryPosting ? "SaveInventoryPosting" : "SaveSalesPosting", "Accounts", FormMethod.Post, new { @class = "accounts-form", id = "postingSetupForm" }))
+            {
+                @Html.AntiForgeryToken()
+                @Html.Hidden("companyId", companyId)
+                <div class="form-row">
+                    @foreach (var role in roles)
+                    {
+                        int mappedId;
+                        Model.PostingAccounts.TryGetValue(role, out mappedId);
+                        var selectedLedger = ledgers.FirstOrDefault(a => a.Id == mappedId);
+                        var placeholder = tr("Select ledger", "اختر الحساب");
+                        <div class="form-group col-sm-6 col-lg-4">
+                            <label id="@("postingLabel" + role)">@labels[role]</label>
+                            <details class="accounts-posting-picker">
+                                <summary class="form-control" aria-labelledby="@("postingLabel" + role) @("postingValue" + role)">
+                                    <span id="@("postingValue" + role)">@(selectedLedger == null ? placeholder : selectedLedger.Code + " — " + (arabic ? selectedLedger.NameAr : selectedLedger.NameEn))</span>
+                                </summary>
+                                <input type="hidden" name="accountIds" value="@mappedId" />
+                                <div class="accounts-posting-options">
+                                    <input type="search" class="form-control" autocomplete="off"
+                                           placeholder="@tr("Search ledger code or name", "ابحث برمز الحساب أو اسمه")"
+                                           aria-label="@tr("Search ledger code or name", "ابحث برمز الحساب أو اسمه")" />
+                                    <div class="accounts-posting-results">
+                                        <button type="button" data-account="0">@placeholder</button>
+                                        @foreach (var ledger in ledgers)
+                                        {
+                                            <button type="button" data-account="@ledger.Id" data-search="@ledger.Code @ledger.NameEn @ledger.NameAr">@ledger.Code — @(arabic ? ledger.NameAr : ledger.NameEn)</button>
+                                        }
+                                        <p class="accounts-posting-empty mb-0" hidden>@tr("No matching ledgers", "لا توجد حسابات مطابقة")</p>
+                                    </div>
+                                </div>
+                            </details>
+                        </div>
+                    }
+                </div>
+                if (!inventoryPosting)
+                {
+                <label class="accounts-check">
+                    <input type="checkbox" name="enabled" value="true" checked="@(Model.SalesPostingEnabled ? "checked" : null)" />
+                    @tr("Enable automatic posting for new sales and returns", "تفعيل الترحيل التلقائي للمبيعات والمرتجعات الجديدة")
+                </label>
+                }
+                <button type="submit" class="btn btn-success">@tr("Save posting setup", "حفظ إعدادات الترحيل")</button>
+            }
+        }
+        else if (companyId.HasValue && Model.Section == "settings" && isAdmin)
+        {
+            var settings = Model.Settings;
+            <h2 class="h5">@tr("Accounting Company Settings", "إعدادات الشركة المحاسبية")</h2>
+            using (Html.BeginForm("SaveAccountingSettings", "Accounts", FormMethod.Post, new { @class = "accounts-form", data_enter_flow = "true" }))
+            {
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="companyId" value="@companyId" />
+                <div class="form-row">
+                    <div class="form-group col-md-4"><label for="legalForm">@tr("Legal form", "الشكل القانوني")</label><input id="legalForm" name="legalForm" class="form-control" maxlength="80" value="@settings.LegalForm" /></div>
+                    <div class="form-group col-md-4"><label for="registrationNo">@tr("Commercial registration", "السجل التجاري")</label><input id="registrationNo" name="registrationNo" class="form-control" maxlength="80" value="@settings.RegistrationNo" /></div>
+                    <div class="form-group col-md-4"><label for="taxIdentifier">@tr("Tax identifier", "الرقم الضريبي")</label><input id="taxIdentifier" name="taxIdentifier" class="form-control" maxlength="80" value="@settings.TaxIdentifier" /></div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group col-md-4"><label for="reportingBasis">@tr("Reporting basis", "أساس التقارير")</label><select id="reportingBasis" name="reportingBasis" class="form-control"><option value="Unspecified" selected="@(settings.ReportingBasis == "Unspecified" ? "selected" : null)">@tr("Not specified", "غير محدد")</option><option value="Accrual" selected="@(settings.ReportingBasis == "Accrual" ? "selected" : null)">@tr("Accrual", "الاستحقاق")</option><option value="Cash" selected="@(settings.ReportingBasis == "Cash" ? "selected" : null)">@tr("Cash", "النقدي")</option></select></div>
+                    <div class="form-group col-md-4"><label for="reportingLanguage">@tr("Reporting language", "لغة التقارير")</label><select id="reportingLanguage" name="reportingLanguage" class="form-control"><option value="Both" selected="@(settings.ReportingLanguage == "Both" ? "selected" : null)">@tr("English and Arabic", "الإنجليزية والعربية")</option><option value="EN" selected="@(settings.ReportingLanguage == "EN" ? "selected" : null)">@tr("English", "الإنجليزية")</option><option value="AR" selected="@(settings.ReportingLanguage == "AR" ? "selected" : null)">@tr("Arabic", "العربية")</option></select></div>
+                    <div class="form-group col-md-2"><label>@tr("Base currency", "العملة الأساسية")</label><input class="form-control" value="KWD" readonly /></div>
+                    <div class="form-group col-md-2"><label>@tr("Decimals", "المنازل العشرية")</label><input class="form-control" value="3" readonly /></div>
+                </div>
+                <button type="submit" class="btn btn-success">@tr("Save settings", "حفظ الإعدادات")</button>
+            }
+        }
+        else if (companyId.HasValue && Model.Section == "permissions" && isAdmin)
+        {
+            <h2 class="h5">@tr("Accounting Permissions", "صلاحيات المحاسبة")</h2>
+            <p>@tr("Select a role and assign individual permissions. New permissions are denied until granted. Page access also requires its View permission.", "اختر دوراً وحدد الصلاحيات. الصلاحيات الجديدة مرفوضة حتى منحها. يتطلب الوصول للصفحة صلاحية العرض.")</p>
+            using (Html.BeginForm("Index", "Accounts", FormMethod.Get, new { @class="accounts-form" }))
+            {
+                <input type="hidden" name="companyId" value="@companyId" />
+                <input type="hidden" name="section" value="permissions" />
+                <div class="form-row align-items-end"><div class="form-group col-md-6">
+                    <label for="accRoleId">@tr("Role", "الدور")</label>
+                    <select id="accRoleId" name="roleId" class="form-control">
+                        @foreach (var role in Model.RolePermissions) { <option value="@role.RoleId" selected="@(role.RoleId == Model.SelectedRoleId ? "selected" : null)">@role.Name</option> }
+                    </select></div><div class="form-group col-md-3"><button type="submit" class="btn btn-outline-secondary">@tr("Load permissions", "عرض الصلاحيات")</button></div></div>
+            }
+            var selectedRole = Model.RolePermissions.FirstOrDefault(r => r.RoleId == Model.SelectedRoleId);
+            if (selectedRole != null)
+            {
+                using (Html.BeginForm("SaveRolePermissions", "Accounts", FormMethod.Post, new { @class = "accounts-form", id="accPermissionForm" }))
+                {
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="companyId" value="@companyId" />
+                    <input type="hidden" name="roleId" value="@selectedRole.RoleId" />
+                    <h3 class="h6">@selectedRole.Name</h3>
+                    <div class="mb-2"><button type="button" id="accGrantAll" class="btn btn-outline-secondary btn-sm">@tr("Select all", "تحديد الكل")</button> <button type="button" id="accGrantNone" class="btn btn-outline-secondary btn-sm">@tr("Clear all", "مسح الكل")</button></div>
+                    <div class="table-responsive"><table class="table table-sm table-bordered"><thead class="thead-light"><tr><th>@tr("Page / Module", "الصفحة / الوحدة")</th><th>@tr("Action", "الإجراء")</th><th>@tr("Permission code", "رمز الصلاحية")</th><th>@tr("Allowed", "مسموح")</th></tr></thead><tbody>
+                    @foreach (var permission in Model.PermissionDefinitions)
+                    {
+                        <tr><td>@(arabic ? permission.ModuleNameAr : permission.ModuleName)</td><td>@(arabic ? permission.ActionNameAr : permission.ActionName)</td><td dir="ltr">@permission.PermissionCode</td><td>
+                            <input type="hidden" name="displayedPermissions" value="@permission.PermissionCode" />
+                            <input type="checkbox" name="permissions" value="@permission.PermissionCode" aria-label="@(arabic ? permission.ActionNameAr : permission.ActionName)" checked="@(Model.SelectedRoleGrants.Contains(permission.PermissionCode) ? "checked" : null)" />
+                        </td></tr>
+                    }
+                    </tbody></table></div>
+                    <button type="submit" class="btn btn-success btn-sm">@tr("Save permissions", "حفظ الصلاحيات")</button>
+                }
+                <script>
+                    (function () {
+                        var form = document.getElementById('accPermissionForm');
+                        function setAll(value) { Array.prototype.forEach.call(form.querySelectorAll('input[name="permissions"]'), function (x) { x.checked = value; }); }
+                        document.getElementById('accGrantAll').addEventListener('click', function () { setAll(true); });
+                        document.getElementById('accGrantNone').addEventListener('click', function () { setAll(false); });
+                    })();
+                </script>
+            }
+            else { <p>@tr("No POS roles have Accounts access.", "لا توجد أدوار لديها صلاحية الحسابات.")</p> }
+        }
+        else if (companyId.HasValue && Model.Section == "creditnotes")
+        {
+            Html.RenderPartial("_CreditNotes", Model);
+        }
+        else if (companyId.HasValue && Model.Section == "debitnotes")
+        {
+            Html.RenderPartial("_DebitNotes", Model);
+        }
+        else if (companyId.HasValue && Model.Section == "contras")
+        {
+            Html.RenderPartial("_Contras", Model);
+        }
+        else if (companyId.HasValue && Model.Section == "payments")
+        {
+            Html.RenderPartial("_Payments", Model);
+        }
+        else if (companyId.HasValue && Model.Section == "receipts")
+        {
+            Html.RenderPartial("_Receipts", Model);
+        }
+        else if (companyId.HasValue && Model.Section == "journals")
+        {
+            Html.RenderPartial("_Journals", Model);
+        }
+        else if (companyId.HasValue && Model.Section == "ledger")
+        {
+            Html.RenderPartial("_GeneralLedger", Model);
+        }
+        else if (companyId.HasValue && Model.Section == "trial")
+        {
+            <h2 class="h5">Trial Balance</h2>
+            using (Html.BeginForm("Index", "Accounts", FormMethod.Get, new { @class = "accounts-form accounts-range", data_enter_flow = "true" }))
+            {
+                <input type="hidden" name="companyId" value="@companyId" />
+                <input type="hidden" name="section" value="trial" />
+                <label class="mr-2" for="from">From</label>
+                <input class="form-control mr-3" id="from" name="from" type="text" data-pos-date dir="ltr" inputmode="numeric" pattern="[0-9]{2}-[0-9]{2}-[0-9]{4}" placeholder="dd-MM-yyyy" maxlength="10" autocomplete="off" value="@Model.From.ToString("dd-MM-yyyy")" required />
+                <label class="mr-2" for="to">To</label>
+                <input class="form-control mr-3" id="to" name="to" type="text" data-pos-date dir="ltr" inputmode="numeric" pattern="[0-9]{2}-[0-9]{2}-[0-9]{4}" placeholder="dd-MM-yyyy" maxlength="10" autocomplete="off" value="@Model.To.ToString("dd-MM-yyyy")" required />
+                <button class="btn btn-info" type="submit">Run trial balance</button>
+            }
+            <div class="table-responsive"><table class="table table-sm table-bordered accounts-trial-table">
+                <thead class="thead-light"><tr><th>Code</th><th>Account</th><th>Opening (Dr − Cr)</th><th>Debit</th><th>Credit</th><th>Closing (Dr − Cr)</th></tr></thead>
+                <tbody>
+                @foreach (var account in Model.Accounts)
+                {
+                    <tr><td>@account.Code</td><td>@(arabic ? account.NameAr : account.NameEn)</td><td>@account.Opening.ToString("N3")</td>
+                        <td>@account.Debit.ToString("N3")</td><td>@account.Credit.ToString("N3")</td>
+                        <td>@((account.Opening + account.Debit - account.Credit).ToString("N3"))</td></tr>
+                }
+                @if (Model.Accounts.Count == 0)
+                {
+                    <tr><td class="accounts-empty" colspan="6">No posted balances for this date range.</td></tr>
+                }
+                </tbody>
+                <tfoot><tr class="font-weight-bold"><td colspan="2">Total (KWD)</td>
+                    <td>@Model.Accounts.Sum(a => a.Opening).ToString("N3")</td><td>@Model.Accounts.Sum(a => a.Debit).ToString("N3")</td>
+                    <td>@Model.Accounts.Sum(a => a.Credit).ToString("N3")</td><td>@Model.Accounts.Sum(a => a.Opening + a.Debit - a.Credit).ToString("N3")</td>
+                </tr></tfoot>
+            </table></div>
+        }
+        else if (companyId.HasValue && Model.Section == "audit")
+        {
+            <h2 class="h5">Audit Trail</h2>
+            <div class="table-responsive"><table class="table table-sm table-bordered">
+                <thead class="thead-light"><tr><th>UTC</th><th>User</th><th>Record</th><th>Event</th><th>Details</th></tr></thead>
+                <tbody>
+                @foreach (var audit in Model.Audit.Take(25))
+                {
+                    <tr><td>@audit.OccurredUtc.ToString("dd-MM-yyyy HH:mm:ss")</td><td>@audit.Actor</td>
+                        <td>@audit.Entity #@audit.EntityId</td><td>@audit.EventName</td><td>@audit.Details</td></tr>
+                }
+                @if (Model.Audit.Count == 0)
+                {
+                    <tr><td class="accounts-empty" colspan="5">No accounting activity recorded yet.</td></tr>
+                }
+                </tbody>
+            </table></div>
+        }
+        @if (Model.Audit != null)
+        {
+            if (Model.Page > 1)
+            {
+                @Html.ActionLink("Previous", "Index", new { companyId, section = Model.Section, page = Model.Page - 1 }, new { @class = "btn btn-outline-secondary btn-sm" })
+            }
+            if ((Model.Journals == null ? Model.Audit.Count : Model.Journals.Count) > 25)
+            {
+                @Html.ActionLink("Next", "Index", new { companyId, section = Model.Section, page = Model.Page + 1 }, new { @class = "btn btn-outline-secondary btn-sm" })
+            }
+        }
+    </div>
+</div>
+
+<script>
+    (function () {
+        var workspace = document.getElementById('accountsWorkspace');
+        var header = document.querySelector('.navbar.header');
+
+        function fitWorkspace() {
+            var top = header ? Math.ceil(header.getBoundingClientRect().bottom) + 3 : 0;
+            workspace.style.setProperty('--accounts-top', top + 'px');
+            workspace.classList.add('is-viewport-fitted');
+        }
+
+        workspace.querySelectorAll('.acc-master-edit').forEach(function (button) {
+            button.addEventListener('click', function () {
+                var prefix = button.getAttribute('data-prefix');
+                ['Code','En','Ar','Precision'].forEach(function (suffix) {
+                    var field = document.getElementById(prefix + suffix);
+                    if (field) field.value = button.getAttribute('data-' + suffix.toLowerCase());
+                });
+                document.getElementById(prefix + 'Original').value = button.getAttribute('data-code');
+                document.getElementById(prefix + 'Code').readOnly = true;
+                document.getElementById(prefix + 'Active').checked = button.getAttribute('data-active') === 'true';
+                document.getElementById(prefix + 'En').focus();
+            });
+        });
+        ['accCurrency','accCentre'].forEach(function(prefix) {
+            var code = document.getElementById(prefix + 'Code');
+            if (code) code.form.addEventListener('reset', function() { code.readOnly = false; document.getElementById(prefix + 'Original').value = ''; });
+        });
+        fitWorkspace();
+        var postingForm = document.getElementById('postingSetupForm');
+        var postingControls = postingForm ? Array.from(postingForm.querySelectorAll('summary, input[type=checkbox], button[type=submit]')) : [];
+        var postingPickers = workspace.querySelectorAll('.accounts-posting-picker');
+
+        function movePostingFocus(control, step) {
+            var next = postingControls[postingControls.indexOf(control) + step];
+            if (next) next.focus();
+        }
+
+        if (postingForm) postingForm.addEventListener('keydown', function (event) {
+            var control = event.target;
+            if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey ||
+                event.metaKey || event.shiftKey || postingControls.indexOf(control) < 0) return;
+
+            if (event.key === 'Enter') {
+                if (event.repeat) {
+                    event.preventDefault();
+                } else if (control.type === 'checkbox') {
+                    event.preventDefault();
+                    control.click();
+                    movePostingFocus(control, 1);
+                }
+                return;
+            }
+
+            var rtl = getComputedStyle(postingForm).direction === 'rtl';
+            var step = { ArrowDown: 1, ArrowUp: -1, ArrowRight: rtl ? -1 : 1, ArrowLeft: rtl ? 1 : -1 }[event.key];
+            if (step) {
+                event.preventDefault();
+                movePostingFocus(control, step);
+            }
+        });
+
+        postingPickers.forEach(function (picker) {
+            var search = picker.querySelector('input[type=search]');
+            var selected = picker.querySelector('input[type=hidden]');
+            var summary = picker.querySelector('summary');
+            var options = Array.from(picker.querySelectorAll('button[data-account]'));
+            var empty = picker.querySelector('.accounts-posting-empty');
+
+            function filter() {
+                var query = search.value.trim().toLowerCase();
+                options.forEach(function (option) {
+                    option.hidden = query !== '' && !(option.dataset.search || '').toLowerCase().includes(query);
+                });
+                empty.hidden = options.some(function (option) { return !option.hidden; });
+            }
+
+            picker.addEventListener('toggle', function () {
+                if (!picker.open) return;
+                postingPickers.forEach(function (other) { if (other !== picker) other.open = false; });
+                search.value = '';
+                filter();
+                search.focus();
+            });
+            search.addEventListener('input', filter);
+            function selectOption(option, advance) {
+                selected.value = option.dataset.account;
+                summary.querySelector('span').textContent = option.textContent;
+                picker.open = false;
+                summary.focus();
+                if (advance) movePostingFocus(summary, 1);
+            }
+
+            picker.addEventListener('click', function (event) {
+                var option = event.target.closest('button[data-account]');
+                if (option) selectOption(option, event.detail === 0);
+            });
+            picker.addEventListener('focusout', function (event) {
+                if (event.relatedTarget && !picker.contains(event.relatedTarget)) picker.open = false;
+            });
+            picker.addEventListener('keydown', function (event) {
+                if (!picker.open || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                if (event.key === 'Escape') {
+                    event.preventDefault();
+                    picker.open = false;
+                    summary.focus();
+                } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                    var visible = options.filter(function (option) { return !option.hidden; });
+                    var index = visible.indexOf(event.target);
+                    event.preventDefault();
+                    if (index === 0 && event.key === 'ArrowUp') search.focus();
+                    else {
+                        var next = visible[index < 0 ? (event.key === 'ArrowDown' ? 0 : visible.length - 1)
+                            : index + (event.key === 'ArrowDown' ? 1 : -1)];
+                        if (next) next.focus();
+                    }
+                } else if (event.key === 'Enter' && (event.target === search || options.includes(event.target))) {
+                    event.preventDefault();
+                    if (event.repeat) return;
+                    var match = event.target === search
+                        ? options.find(function (option) { return !option.hidden && option.dataset.account !== '0'; })
+                        : event.target;
+                    if (match) selectOption(match, true);
+                }
+            });
+        });
+        if (postingPickers.length) document.addEventListener('click', function (event) {
+            postingPickers.forEach(function (picker) { if (!picker.contains(event.target)) picker.open = false; });
+        });
+        window.addEventListener('resize', fitWorkspace);
+        if (header && window.ResizeObserver) {
+            new ResizeObserver(fitWorkspace).observe(header);
+        }
+
+        workspace.querySelectorAll('.accounts-content .alert').forEach(function (alert) {
+            if (!alert.classList.contains('alert-danger') || !document.getElementById('journalVoucherSection')) window.setTimeout(function () { alert.remove(); }, 3000);
+        });
+    })();
+</script>
