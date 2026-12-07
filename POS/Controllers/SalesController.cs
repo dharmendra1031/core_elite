@@ -184,6 +184,7 @@ namespace POS.Controllers
             ViewBag.AllowFullDiscount = IsDiscountEnabled(discountSettings.AllowFullDiscount);
             ViewBag.PerItemDiscountInGrid = IsDiscountEnabled(discountSettings.PerItemDiscountInGrid);
             ViewBag.PosNo = posNo;
+            ViewBag.CreditSalesEnabled = ModuleAccess.Has(HttpContext,PosModule.TouchPos) && CreditSalesEnabled(storeNo);
             ViewBag.UserName = GetUserName();
             ViewBag.InvoiceNo = GetInvoiceNo(storeNo, posNo);
             ViewBag.ShiftNo = GetShiftNo(storeNo, posNo);
@@ -653,6 +654,66 @@ namespace POS.Controllers
             return CartJson(true, "");
         }
 
+        private bool CreditSalesEnabled(string storeNo)
+        {
+            if (db.Database.SqlQuery<int>("SELECT CASE WHEN COL_LENGTH(N'dbo.ACC_SalesPostingSetup',N'CreditSalesEnabled') IS NULL THEN 0 ELSE 1 END").Single()==0) return false;
+            return db.Database.SqlQuery<int>(@"SELECT COUNT(*) FROM dbo.ACC_SalesPostingSetup s
+                WHERE s.CompanyId=(SELECT TOP (1) id FROM dbo.POS_AppCompany WHERE Store_Code=@store ORDER BY id)
+                  AND s.IsEnabled=1 AND s.CreditSalesEnabled=1",new SqlParameter("@store",storeNo)).Single()==1;
+        }
+        private const string CreditCustomerSql = @" FROM dbo.ACC_CustomerProfile p
+            JOIN dbo.ACC_CustomerLedger m ON m.CompanyId=p.CompanyId AND m.AccountId=p.AccountId
+            JOIN dbo.ACC_Account a ON a.CompanyId=m.CompanyId AND a.Id=m.AccountId
+            WHERE a.CompanyId=(SELECT TOP (1) id FROM dbo.POS_AppCompany WHERE Store_Code=@store ORDER BY id)
+              AND a.IsActive=1 AND a.IsGroup=0 AND a.IsControl=0 AND a.AccountType='Asset' AND a.CashBankType='None'
+              AND p.PaymentDays BETWEEN 0 AND 3650
+              AND NOT EXISTS(SELECT 1 FROM dbo.ACC_SupplierAccount s WHERE s.CompanyId=a.CompanyId AND s.AccountId=a.Id)";
+        public sealed class CreditCustomerRow
+        {
+            public int Id { get; set; }
+            public string Code { get; set; }
+            public string NameEn { get; set; }
+            public string NameAr { get; set; }
+            public int PaymentDays { get; set; }
+        }
+        [HttpGet]
+        public JsonResult SearchCreditCustomers(string q)
+        {
+            if (Session["UserName"]==null || !ModuleAccess.Has(HttpContext,PosModule.TouchPos) || !CreditSalesEnabled(GetStoreNo()))
+                return Json(new { success=false },JsonRequestBehavior.AllowGet);
+            q=(q??"").Trim();
+            if(q.Length<2 || q.Length>100) return Json(new { success=false },JsonRequestBehavior.AllowGet);
+            var rows=db.Database.SqlQuery<CreditCustomerRow>("SELECT TOP (50) a.Id,a.Code,a.NameEn,a.NameAr,p.PaymentDays"+CreditCustomerSql+
+                " AND (CHARINDEX(@q,a.Code)>0 OR CHARINDEX(@q,a.NameEn)>0 OR CHARINDEX(@q,a.NameAr)>0) ORDER BY a.Code,a.Id",
+                new SqlParameter("@store",GetStoreNo()),new SqlParameter("@q",q)).ToList();
+            return Json(new { success=true, rows },JsonRequestBehavior.AllowGet);
+        }
+
+        public sealed class CreditStatusRow
+        {
+            public decimal CreditLimit { get; set; }
+            public decimal NetLedger { get; set; }
+            public decimal GrossOutstanding { get; set; }
+            public decimal Exposure { get; set; }
+            public decimal Overdue { get; set; }
+            public decimal AvailableCredit { get; set; }
+            public bool EnforceCreditLimit { get; set; }
+            public bool BlockOverdueCreditSales { get; set; }
+        }
+        [HttpGet]
+        public JsonResult CreditCustomerStatus(int accountId)
+        {
+            if (Session["UserName"]==null || accountId<=0 || !ModuleAccess.Has(HttpContext,PosModule.TouchPos) || !CreditSalesEnabled(GetStoreNo()))
+                return Json(new { success=false },JsonRequestBehavior.AllowGet);
+            var customer=db.Database.SqlQuery<CreditCustomerRow>("SELECT a.Id,a.Code,a.NameEn,a.NameAr,p.PaymentDays"+CreditCustomerSql+" AND a.Id=@account",
+                new SqlParameter("@store",GetStoreNo()),new SqlParameter("@account",accountId)).SingleOrDefault();
+            if(customer==null) return Json(new { success=false },JsonRequestBehavior.AllowGet);
+            var status=db.Database.SqlQuery<CreditStatusRow>(@"SELECT x.* FROM (SELECT TOP (1) id FROM dbo.POS_AppCompany WHERE Store_Code=@store ORDER BY id) c CROSS APPLY dbo.fn_ARCreditStatus(c.id,@account,@date) x",
+                new SqlParameter("@store",GetStoreNo()),new SqlParameter("@account",accountId),new SqlParameter("@date",SqlDbType.Date){Value=DateTime.Today}).SingleOrDefault();
+            Response.Cache.SetNoStore();
+            return Json(new { success=status!=null, status },JsonRequestBehavior.AllowGet);
+        }
+
         [HttpPost]
         public JsonResult SaveTouchPayment(TouchPaymentRequest formdata)
         {
@@ -801,8 +862,11 @@ namespace POS.Controllers
             bool isCard = formdata.PaymentTypeId == 2;
             bool isSplit = formdata.PaymentTypeId == 3;
             bool isLink = formdata.PaymentTypeId == 4;
+            bool isCredit = formdata.PaymentTypeId == 5;
+            if (isCredit && (!ModuleAccess.Has(HttpContext,PosModule.TouchPos) || !CreditSalesEnabled(storeNo) || formdata.CreditAccountId<=0 || fullDiscountSale))
+                return Json(new {success=false,message="Credit sale is disabled or customer/amount is invalid."});
 
-            if (!isCash && !isCard && !isSplit && !isLink)
+            if (!isCash && !isCard && !isSplit && !isLink && !isCredit)
             {
                 return Json(new
                 {
@@ -824,6 +888,20 @@ namespace POS.Controllers
                 isCard = false;
                 isSplit = false;
                 isLink = false;
+            }
+            else if (isCredit)
+            {
+                try
+                {
+                    var cookie=Request.Cookies[System.Web.Helpers.AntiForgeryConfig.CookieName];
+                    System.Web.Helpers.AntiForgery.Validate(cookie==null?null:cookie.Value,Request.Headers["X-Credit-AntiForgery"]);
+                }
+                catch(Exception)
+                {
+                    return Json(new {success=false,message="Credit sale security token expired. Refresh the POS screen."});
+                }
+                if(formdata.Ds_Cash!=0 || formdata.Ds_Knet!=0 || formdata.Ds_Change!=0)
+                    return Json(new {success=false,message="Credit sales cannot include a cash/card tender."});
             }
             else if (isCash)
             {
@@ -921,7 +999,7 @@ namespace POS.Controllers
                 );
             }
 
-            string payMode = isSplit
+            string payMode = isCredit ? "CREDIT" : isSplit
                 ? "SPLIT"
                 : isCard
                     ? "KNET"
@@ -938,7 +1016,12 @@ namespace POS.Controllers
 
             POS_ShareHolder custDetails = null;
 
-            if (custCode > 0 || !string.IsNullOrWhiteSpace(mobileNo))
+            if (isCredit)
+            {
+                // Do not use the shareholder customer number namespace.
+                custCode=0; custName=""; mobileNo=""; custBalance=0;
+            }
+            else if (custCode > 0 || !string.IsNullOrWhiteSpace(mobileNo))
             {
                 string custCodeText = custCode.ToString();
 
@@ -1011,6 +1094,14 @@ namespace POS.Controllers
                 try
                 {
                     db.Database.CommandTimeout = 90;
+                    if (isCredit)
+                    {
+                        var customer=db.Database.SqlQuery<CreditCustomerRow>("SELECT a.Id,a.Code,a.NameEn,a.NameAr,p.PaymentDays"+CreditCustomerSql+" AND a.Id=@account",
+                            new SqlParameter("@store",storeNo),new SqlParameter("@account",formdata.CreditAccountId)).SingleOrDefault();
+                        if(customer==null) return Json(new {success=false,message="Select a registered active credit customer."});
+                        custName=IsArabicLanguage()?customer.NameAr:customer.NameEn;
+                        if(string.IsNullOrWhiteSpace(custName)) custName=customer.Code;
+                    }
 
                     // Keep the duplicate check and invoice insert in the same transaction.
                     if (db.POS_DayMast.Any(x => x.Store_No == storeNo &&
@@ -1462,6 +1553,13 @@ AND UPPER(LTRIM(RTRIM(Stock)))='Y') THEN 1 ELSE 0 END;
 EXEC dbo.usp_InventoryAssertChanged @Enforce=@Enforce;",
 new SqlParameter("@StoreNo", storeNo.Trim()),
 new SqlParameter("@PosNo", posNo));
+                    if (isCredit)
+                        db.Database.ExecuteSqlCommand(
+                            "EXEC dbo.usp_PostPosSalesAccounting @StoreCode, @PosNo, @InvoiceNo, @IsReturn, @CreditAccountId=@CreditAccountId;",
+                            new SqlParameter("@StoreCode",storeNo),new SqlParameter("@PosNo",posNo),
+                            new SqlParameter("@InvoiceNo",invoiceNo),new SqlParameter("@IsReturn",false),
+                            new SqlParameter("@CreditAccountId",formdata.CreditAccountId));
+                    else
                     db.Database.ExecuteSqlCommand(
                         "EXEC dbo.usp_PostPosSalesAccounting @StoreCode, @PosNo, @InvoiceNo, @IsReturn;",
                         new SqlParameter("@StoreCode", storeNo),
@@ -1559,7 +1657,14 @@ new SqlParameter("@PosNo", posNo));
                 catch (Exception ex)
                 {
                     tran.Rollback();
-
+                    var creditError=ex.GetBaseException() as SqlException;
+                    if(isCredit && creditError!=null && IsArabicLanguage())
+                    {
+                        if(creditError.Number==51030) return Json(new {success=false,message="التحقق من الائتمان مشغول. حاول مرة أخرى."});
+                        if(creditError.Number==51031) return Json(new {success=false,message="حالة ائتمان العميل غير متاحة."});
+                        if(creditError.Number==51032) return Json(new {success=false,message="تم تجاوز الحد الائتماني أو أن الحد صفر. راجع حساب العميل."});
+                        if(creditError.Number==51033) return Json(new {success=false,message="لدى العميل فواتير متأخرة. خصص المدفوعات قبل البيع الآجل."});
+                    }
                     return Json(new
                     {
                         success = false,
@@ -2166,7 +2271,7 @@ ORDER BY DT.Sno;";
 
         protected void PrintInvoice(string storeno, string posno, string invno)
         {
-            var qryInvoice = @"SELECT DM.Ds_InvoiceNo, DM.Ds_Date, DM.Ds_DateNo, DM.Ds_Time, DM.Ds_CustCode, DM.Ds_Amount, DM.DeliveryCharges, DM.Ds_Cashier, DM.Ds_PayMode, DM.Ds_PayAmt, DM.Ds_Change, DM.Ds_CustBalance, DM.Ds_Shift, DM.Ds_Cancel, DM.Ds_ZFlag, DM.Ds_ZNo, DM.Transfer_State, DM.Store_No, DM.Ds_Cash, DM.Ds_Knet, DM.Ds_Link, DM.Ds_Visa, DM.Ds_Master, DM.Ds_AmEx, DM.Ds_Coupon, DM.Ds_RetAmt,   DM.Ds_CostAmount, AP.CompanyName, AP.CompanyNameArb, AP.BranchNameArb, AP.AddressArb1, DT.Ds_Rate, DT.Ds_Qty, DT.Ds_BarCode, DT.Ds_ProdID, DT.Ds_Pname, COALESCE(NULLIF(LTRIM(RTRIM(DT.Ds_PnameEng)),N''),NULLIF(LTRIM(RTRIM(ReceiptItem.Product_NameEng)),N''),N'') AS Ds_PnameEng, DT.SUPP_CODE, DT.Group_code, DT.Ds_Total, DT.ItemDiscountMode, DT.ItemDiscountValue, DT.ItemDiscountAmount, AP.Image1, AP.Image2, AP.Whatsapp_no, AP.Phone, AP.Email, ASTUP.InvMes1, ASTUP.InvMes2, DM.DiscAmt FROM POS_DayMast DM INNER JOIN POS_DayTran DT ON DM.Ds_PosNo = DT.Ds_PosNo AND DM.Ds_InvoiceNo = DT.Ds_InvoiceNo AND DM.Store_No = DT.Store_No INNER JOIN POS_AppCompany AP ON DM.Store_No = AP.Store_Code AND DM.Ds_PosNo = Ap.PosNo INNER JOIN POS_AppSetup ASTUP ON DM.Store_No = ASTUP.store_code AND DM.Ds_PosNo = ASTUP.PosNo OUTER APPLY (SELECT TOP (1) I.Product_NameEng FROM dbo.POS_ITEM I WHERE I.Product_No=DT.Ds_ProdID ORDER BY I.id) ReceiptItem WHERE DM.STORE_NO=@StoreNo AND DM.Ds_PosNo=@PosNo AND DM.Ds_InvoiceNo=@InvoiceNo";
+            var qryInvoice = @"SELECT DM.Ds_InvoiceNo, DM.Ds_Date, DM.Ds_DateNo, DM.Ds_Time, DM.Ds_CustCode, DM.Ds_CustName AS Ds_Cust, DM.Ds_Amount, DM.DeliveryCharges, DM.Ds_Cashier, DM.Ds_PayMode, DM.Ds_PayAmt, DM.Ds_Change, DM.Ds_CustBalance, DM.Ds_Shift, DM.Ds_Cancel, DM.Ds_ZFlag, DM.Ds_ZNo, DM.Transfer_State, DM.Store_No, DM.Ds_Cash, DM.Ds_Knet, DM.Ds_Link, DM.Ds_Visa, DM.Ds_Master, DM.Ds_AmEx, DM.Ds_Coupon, DM.Ds_RetAmt,   DM.Ds_CostAmount, AP.CompanyName, AP.CompanyNameArb, AP.BranchNameArb, AP.AddressArb1, DT.Ds_Rate, DT.Ds_Qty, DT.Ds_BarCode, DT.Ds_ProdID, DT.Ds_Pname, COALESCE(NULLIF(LTRIM(RTRIM(DT.Ds_PnameEng)),N''),NULLIF(LTRIM(RTRIM(ReceiptItem.Product_NameEng)),N''),N'') AS Ds_PnameEng, DT.SUPP_CODE, DT.Group_code, DT.Ds_Total, DT.ItemDiscountMode, DT.ItemDiscountValue, DT.ItemDiscountAmount, AP.Image1, AP.Image2, AP.Whatsapp_no, AP.Phone, AP.Email, ASTUP.InvMes1, ASTUP.InvMes2, DM.DiscAmt FROM POS_DayMast DM INNER JOIN POS_DayTran DT ON DM.Ds_PosNo = DT.Ds_PosNo AND DM.Ds_InvoiceNo = DT.Ds_InvoiceNo AND DM.Store_No = DT.Store_No INNER JOIN POS_AppCompany AP ON DM.Store_No = AP.Store_Code AND DM.Ds_PosNo = Ap.PosNo INNER JOIN POS_AppSetup ASTUP ON DM.Store_No = ASTUP.store_code AND DM.Ds_PosNo = ASTUP.PosNo OUTER APPLY (SELECT TOP (1) I.Product_NameEng FROM dbo.POS_ITEM I WHERE I.Product_No=DT.Ds_ProdID ORDER BY I.id) ReceiptItem WHERE DM.STORE_NO=@StoreNo AND DM.Ds_PosNo=@PosNo AND DM.Ds_InvoiceNo=@InvoiceNo";
 
             ReportViewer reportViewer = new ReportViewer();
             reportViewer.ProcessingMode = ProcessingMode.Local;
@@ -2894,6 +2999,7 @@ ORDER BY DT.Sno;";
     public class TouchPaymentRequest
     {
         public int PaymentTypeId { get; set; }
+        public int CreditAccountId { get; set; }
         public int CustomerId { get; set; }
         public short Ds_PosNo { get; set; }
         public int Ds_InvoiceNo { get; set; }

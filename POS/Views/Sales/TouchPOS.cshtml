@@ -236,6 +236,21 @@
                 <span>LINK</span>
                 <span class="select-dot"></span>
             </button>
+            @if (ViewBag.CreditSalesEnabled == true)
+            {
+                <button type="button" class="payment-btn link" data-payment="5">
+                    <span>@T("Credit", "آجل")</span><span class="select-dot"></span>
+                </button>
+                <div id="creditCustomerPanel" style="display:none;grid-column:1 / -1">
+                    <label for="creditSearch">@T("Credit customer (search code or name)", "عميل آجل (بحث بالرمز أو الاسم)")</label>
+                    <div style="display:flex;gap:6px;flex-wrap:wrap">
+                        <input id="creditSearch" type="text" maxlength="100" class="form-control" style="flex:1;min-width:0" />
+                        <button id="creditFind" type="button" class="btn btn-default">@T("Search", "بحث")</button>
+                    </div>
+                    <select id="creditAccountId" class="form-control"><option value="">@T("Select customer", "اختر العميل")</option></select>
+                    <small id="creditTerms"></small><div id="creditStatus" role="status" aria-live="polite" style="overflow-wrap:anywhere"></div>
+                </div>
+            }
             <button type="button" class="pay-now-btn">
                 <span class="pay-icon">🖨</span>
                 <span>@T("Pay Now", "ادفع الآن")</span>
@@ -1050,8 +1065,9 @@
         selectedPaymentType === 3;
 
     let isLink = selectedPaymentType === 4;
+    let isCredit = selectedPaymentType === 5;
 
-    if (!isCash && !isCard && !isSplit && !isLink) {
+    if (!isCash && !isCard && !isSplit && !isLink && !isCredit) {
         alert('Invalid payment type.');
         return;
     }
@@ -1061,6 +1077,7 @@
         isCard = false;
         isSplit = false;
         isLink = false;
+        isCredit = false;
         cashReceived = 0;
         cardAmount = 0;
         changeAmount = 0;
@@ -1094,6 +1111,10 @@
             cashReceived - total;
     }
 
+    if (isCredit) {
+        if (!Number($("#creditAccountId").val())) { alert(@Html.Raw(System.Web.Helpers.Json.Encode(T("Select a registered credit customer.", "اختر عميلاً آجلاً مسجلاً.")))); return; }
+        cashReceived = 0; cardAmount = 0; changeAmount = 0;
+    }
     if (isLink) {
         cashReceived = 0;
         cardAmount = 0;
@@ -1188,7 +1209,7 @@
         getCustomerNoForSave();
 
     let payMode =
-        isSplit
+        isCredit ? "CREDIT" : isSplit
             ? 'SPLIT'
             : isCard
                 ? 'KNET'
@@ -1201,6 +1222,7 @@
 
     let formdata = {
         PaymentTypeId: fullDiscountSale ? 1 : selectedPaymentType,
+        CreditAccountId: isCredit ? Number($("#creditAccountId").val()) : 0,
 
         CustomerId: custCode,
 
@@ -1319,6 +1341,7 @@
         data:
             JSON.stringify(formdata),
 
+        headers: isCredit ? {'X-Credit-AntiForgery': $('#itemDiscountToken input').val()} : {},
         contentType:
             'application/json; charset=utf-8',
 
@@ -1398,6 +1421,7 @@
             */
             selectedPaymentType = 1;
             selectedPaymentText = 'Cash';
+            $('#creditCustomerPanel').hide(); $('#creditSearch').val(''); $('#creditAccountId').val(''); $('#creditTerms').text(''); $('#creditStatus').text('');
 
             $('.payment-btn')
                 .removeClass('active');
@@ -1753,6 +1777,38 @@ $(document).on('input', '#searchInput', function () {
         if ($(this).val()) bindCustomerNo($(this).val());
     });
 
+        $(document).on('click', '#creditFind', function () {
+            var q=$('#creditSearch').val().trim(), select=$('#creditAccountId');
+            select.find('option:not(:first)').remove(); select.val(''); $('#creditTerms').text(''); $('#creditStatus').text('');
+            if(q.length<2) return;
+            $.getJSON('@Url.Action("SearchCreditCustomers", "Sales")',{q:q}).done(function(res){
+                if(!res || !res.success || $('#creditSearch').val().trim()!==q) return;
+                $.each(res.rows,function(_,r){
+                    var name=@(isArabic ? "true" : "false") ? r.NameAr : r.NameEn;
+                    $('<option>').val(r.Id).text(r.Code+' - '+(name||r.NameEn||r.NameAr)).attr('data-days',r.PaymentDays).appendTo(select);
+                });
+            });
+        });
+        $(document).on('input','#creditSearch',function(){ $('#creditAccountId').find('option:not(:first)').remove(); $('#creditAccountId').val(''); $('#creditTerms').text(''); $('#creditStatus').text(''); });
+        $(document).on('keydown','#creditSearch',function(e){ if(e.which===13){e.preventDefault();$('#creditFind').click();} });
+        $(document).on('change','#creditAccountId',function(){
+            var days=$(this).find(':selected').attr('data-days');
+            $('#creditTerms').text(days===undefined?'':@Html.Raw(System.Web.Helpers.Json.Encode(T("Payment terms (days): ", "مدة السداد (أيام): "))) + days);
+            var account=Number($(this).val()), box=$('#creditStatus');
+            box.text('');
+            if(!account) return;
+            box.text(@Html.Raw(System.Web.Helpers.Json.Encode(T("Checking credit status...", "جارٍ التحقق من حالة الائتمان..."))));
+            $.getJSON('@Url.Action("CreditCustomerStatus", "Sales")',{accountId:account}).done(function(res){
+                if(Number($('#creditAccountId').val())!==account) return;
+                if(!res || !res.success || !res.status){box.text(@Html.Raw(System.Web.Helpers.Json.Encode(T("Credit status unavailable. Server will validate on save.", "حالة الائتمان غير متاحة. سيتم التحقق عند الحفظ."))));return;}
+                var x=res.status, f=function(v){return Number(v).toFixed(3);};
+                var msg=@Html.Raw(System.Web.Helpers.Json.Encode(T("Limit: ", "الحد: ")))+f(x.CreditLimit)+' | '+@Html.Raw(System.Web.Helpers.Json.Encode(T("Exposure: ", "المبالغ المستحقة: ")))+f(x.Exposure)+' | '+@Html.Raw(System.Web.Helpers.Json.Encode(T("Available: ", "المتاح: ")))+f(x.AvailableCredit)+' | '+@Html.Raw(System.Web.Helpers.Json.Encode(T("Overdue: ", "المتأخر: ")))+f(x.Overdue)+' KWD';
+                if(!x.EnforceCreditLimit) msg+=' | '+@Html.Raw(System.Web.Helpers.Json.Encode(T("Limit not enforced", "الحد غير مفعل")));
+                if(x.EnforceCreditLimit && Number(x.AvailableCredit)<=0) msg+=' | '+@Html.Raw(System.Web.Helpers.Json.Encode(T("No credit available", "لا يوجد ائتمان متاح")));
+                if(Number(x.Overdue)>0) msg+=' | '+(x.BlockOverdueCreditSales?@Html.Raw(System.Web.Helpers.Json.Encode(T("Overdue: credit blocked", "متأخر: البيع الآجل محظور"))):@Html.Raw(System.Web.Helpers.Json.Encode(T("Overdue warning", "تنبيه تأخر السداد"))));
+                box.text(msg);
+            }).fail(function(){if(Number($('#creditAccountId').val())===account) box.text(@Html.Raw(System.Web.Helpers.Json.Encode(T("Credit status unavailable. Server will validate on save.", "حالة الائتمان غير متاحة. سيتم التحقق عند الحفظ."))));});
+        });
         $(document).on('click', '.payment-btn', function () {
 
             $('.payment-btn').removeClass('active');
@@ -1761,8 +1817,9 @@ $(document).on('input', '#searchInput', function () {
             selectedPaymentType =
                 parseInt($(this).data('payment'), 10);
 
+            $('#creditCustomerPanel').toggle(selectedPaymentType === 5);
             selectedPaymentText =
-                selectedPaymentType === 2
+                selectedPaymentType === 5 ? 'Credit' : selectedPaymentType === 2
                     ? 'Knet'
                     : selectedPaymentType === 3
                         ? 'Split'
@@ -1893,6 +1950,11 @@ $(document).on('input', '#searchInput', function () {
                 return;
             }
 
+            if (selectedPaymentType === 5) {
+                if (!Number($('#creditAccountId').val())) { alert(@Html.Raw(System.Web.Helpers.Json.Encode(T("Select a registered credit customer.", "اختر عميلاً آجلاً مسجلاً.")))); return; }
+                if (!confirm(@Html.Raw(System.Web.Helpers.Json.Encode(T("Save this sale as fully unpaid credit?", "حفظ البيع بالكامل على الحساب؟"))))) return;
+                savePayment(0, 0, 0); return;
+            }
             // KNET / LINK DIRECT SAVE; split remains Cash + Knet only.
             savePayment(0, 0, payable);
         });

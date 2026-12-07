@@ -80,6 +80,7 @@ namespace POS.Services
             { "Supplier", PosModule.MasterFiles },
             { "ItemCreation", PosModule.MasterFiles },
             { "StoreItemPrices", PosModule.MasterFiles },
+            { "PriceChecker", PosModule.MasterFiles },
             { "Country", PosModule.MasterFiles },
             { "Inventory", PosModule.Inventory },
             { "InventoryModule", PosModule.Inventory },

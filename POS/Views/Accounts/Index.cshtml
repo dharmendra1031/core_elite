@@ -9,6 +9,12 @@
     var setupMessages = new Dictionary<string, string>
     {
         { "Saved.", "تم الحفظ." },
+        { "Enter a valid opening date on or before today.", "أدخل تاريخاً افتتاحياً صحيحاً لا يتجاوز اليوم." },
+        { "Enter a positive opening amount with up to three decimals.", "أدخل مبلغاً موجباً حتى ثلاث منازل عشرية." },
+        { "Select Debit or Credit balance.", "اختر الرصيد المدين أو الدائن." },
+        { "Select a registered active customer with no existing accounting activity.", "اختر عميلاً مسجلاً ونشطاً دون حركات محاسبية سابقة." },
+        { "Select a valid opening balance equity ledger.", "اختر حساب حقوق ملكية صالحاً للرصيد الافتتاحي." },
+        { "Enter valid opening balance lines.", "أدخل قيود رصيد افتتاحي صحيحة." },
         { "Enter a voucher date and type.", "أدخل تاريخ السند ونوعه." },
         { "Enter 2–40 valid lines, each with a debit or credit and up to three decimals.", "أدخل من سطرين إلى 40 سطراً صحيحاً، لكل سطر مدين أو دائن حتى ثلاث منازل عشرية." },
         { "Debit and credit totals must match.", "يجب أن يتساوى إجمالي المدين والدائن." },
@@ -73,6 +79,15 @@
         { "debitnotes", tr("Debit Notes", "إشعارات مدينة") },
         { "creditnotes", tr("Credit Notes", "إشعارات دائنة") },
         { "ledger", tr("General Ledger", "دفتر الأستاذ العام") },
+        { "cashbook", tr("Cash Book", "دفتر الصندوق") },
+        { "customers", tr("Customer Master", "بيانات العملاء") },
+        { "customeropening", tr("Customer Opening Balance", "الرصيد الافتتاحي للعميل") },
+        { "customerstatement", tr("Customer Statement", "كشف حساب العميل") },
+        { "creditinvoices", tr("Credit Sales Invoices", "فواتير المبيعات الآجلة") },
+        { "advancereceipts", tr("Advance Receipts", "المقبوضات المقدمة") },
+        { "customeroutstanding", tr("Customer Outstanding", "مستحقات العملاء") },
+        { "customerageing", tr("Customer Ageing", "أعمار ديون العملاء") },
+        { "bankbook", tr("Bank Book", "دفتر البنك") },
         { "trial", arabic ? "ميزان المراجعة" : "Trial Balance" },
         { "audit", arabic ? "سجل التدقيق" : "Audit Trail" }
     };
@@ -88,6 +103,12 @@
     if (!Model.Can("PV_VIEW")) { sections.Remove("payments"); }
     if (!Model.Can("JV_VIEW")) { sections.Remove("journals"); }
     if (!Model.Can("GL_VIEW")) { sections.Remove("ledger"); }
+    if (!Model.Can("CB_VIEW")) { sections.Remove("cashbook"); }
+    if (!Model.Can("AR_VIEW")) { sections.Remove("customers"); }
+    if (!Model.Can("AR_OPEN_VIEW")) { sections.Remove("customeropening"); }
+    if (!Model.Can("AR_STMT_VIEW")) { sections.Remove("customerstatement"); sections.Remove("creditinvoices"); sections.Remove("customeroutstanding"); sections.Remove("customerageing"); }
+    if (!Model.Can("AR_STMT_VIEW") || !Model.Can("RV_VIEW")) { sections.Remove("advancereceipts"); }
+    if (!Model.Can("BB_VIEW")) { sections.Remove("bankbook"); }
     if (!Model.Can("TB_VIEW")) { sections.Remove("trial"); }
     if (!Model.Can("AUDIT_VIEW")) { sections.Remove("audit"); }
     if (isAdmin) { sections.Add("settings", tr("Accounting Settings", "إعدادات المحاسبة")); sections.Add("permissions", tr("Accounting Permissions", "صلاحيات المحاسبة")); }
@@ -95,9 +116,9 @@
     if (isAdmin) { sections.Add("inventoryposting", tr("Inventory Posting Setup", "إعداد ترحيل المخزون")); }
     var groups = new[]
     {
-        new { Title = tr("Masters & Setup", "البيانات الأساسية والإعدادات"), Keys = new[] { "setup", "createaccount", "chart", "currency", "costcentre" } },
-        new { Title = tr("Transactions", "المعاملات"), Keys = new[] { "journals", "receipts", "payments", "contras", "debitnotes", "creditnotes" } },
-        new { Title = tr("Reports & Audit", "التقارير والتدقيق"), Keys = new[] { "ledger", "trial", "audit" } },
+        new { Title = tr("Masters & Setup", "البيانات الأساسية والإعدادات"), Keys = new[] { "setup", "createaccount", "chart", "currency", "costcentre", "customers" } },
+        new { Title = tr("Transactions", "المعاملات"), Keys = new[] { "journals", "receipts", "payments", "contras", "debitnotes", "creditnotes", "customeropening" } },
+        new { Title = tr("Reports & Audit", "التقارير والتدقيق"), Keys = new[] { "ledger", "cashbook", "bankbook", "customerstatement", "creditinvoices", "advancereceipts", "customeroutstanding", "customerageing", "trial", "audit" } },
         new { Title = tr("Administration", "الإدارة"), Keys = new[] { "settings", "salesposting", "inventoryposting", "permissions" } }
     };
     var otherSections = sections.Keys.Except(groups.SelectMany(g => g.Keys)).ToArray();
@@ -757,6 +778,122 @@
         {
             Html.RenderPartial("_GeneralLedger", Model);
         }
+        else if (companyId.HasValue && (Model.Section == "cashbook" || Model.Section == "bankbook"))
+        {
+            Html.RenderPartial("_CashBankBook", Model);
+        }
+        else if (companyId.HasValue && Model.Section == "customeropening") { Html.RenderPartial("_CustomerOpening", Model); }
+        else if (companyId.HasValue && Model.Section == "customers") { Html.RenderPartial("_Customers", Model); }
+        else if (companyId.HasValue && Model.Section == "customerstatement") { Html.RenderPartial("_CustomerStatement", Model); }
+        else if (companyId.HasValue && Model.Section == "customerageing")
+        {
+            var detail=(ViewData["CustomerAgeing"] as IEnumerable<AccountsController.CustomerAgeingRow> ?? Enumerable.Empty<AccountsController.CustomerAgeingRow>()).ToList();
+            var rows=AccountsController.SummarizeAgeing(detail);
+            var customer=ViewData["LedgerAccountId"] as int?;
+            var dateTo=Model.To.ToString("dd-MM-yyyy");
+            <h2 class="h5">@tr("Customer Ageing (KWD)","أعمار ديون العملاء (د.ك)")</h2>
+            <p>@tr("As-of effective accounting date, not an audit-time snapshot. Only credit invoices and dated allocations are included; unallocated payments and opening balances are excluded.","حسب التاريخ المحاسبي وليس وقت التسجيل. تشمل الفواتير الآجلة والتخصيصات المؤرخة فقط ولا تشمل الأرصدة الافتتاحية أو المقبوضات غير المخصصة.")</p>
+            using(Html.BeginForm("CustomerAgeing","Accounts",FormMethod.Get,new {@class="accounts-form accounts-range",data_enter_flow="true"}))
+            {
+                <input type="hidden" name="companyId" value="@companyId" />
+                <div><label>@tr("Customer","العميل")</label><select name="ledgerAccountId" class="form-control"><option value="">@tr("All customers","كل العملاء")</option>
+                @foreach(var a in Model.Accounts){<option value="@a.Id" selected="@(customer==a.Id?"selected":null)">@a.Code - @(arabic?a.NameAr:a.NameEn)</option>}
+                </select></div>
+                <div><label>@tr("As of date","كما في تاريخ")</label><input name="to" class="form-control" data-pos-date dir="ltr" inputmode="numeric" maxlength="10" required value="@dateTo" /></div>
+                <button type="submit" class="btn btn-primary">@tr("Search","بحث")</button>
+                <a class="btn btn-default" href="@Url.Action("CustomerAgeing",new {companyId})">@tr("Clear","مسح")</a>
+                if(Model.Can("AR_STMT_PRINT")){<a class="btn btn-default" target="_blank" rel="noopener" href="@Url.Action("PrintCustomerAgeing",new {companyId,ledgerAccountId=customer,to=dateTo})">@tr("Print PDF","طباعة PDF")</a>}
+            }
+            <p><strong>@tr("Total outstanding","إجمالي المستحق"): @rows.Sum(r=>r.Total).ToString("N3") | @tr("Overdue","متأخر"): @rows.Sum(r=>r.Total-r.Current).ToString("N3")</strong></p>
+            if(detail.Any(r=>r.Outstanding<0)){<p class="text-danger">@tr("Negative invoice balances require review; they are not hidden.","الأرصدة السالبة تحتاج إلى مراجعة.")</p>}
+            <div style="overflow:auto"><table class="table table-striped table-bordered"><thead><tr><th>@tr("Customer","العميل")</th><th>@tr("Current / due today","غير متأخر / اليوم")</th><th>1–30</th><th>31–60</th><th>61–90</th><th>91+</th><th>@tr("Total","الإجمالي")</th><th>@tr("Actions","الإجراءات")</th></tr></thead><tbody>
+            @foreach(var r in rows.Skip(customer.HasValue?0:(Model.Page-1)*25).Take(25)){
+                <tr><td>@r.Code - @(arabic?r.NameAr:r.NameEn)</td><td>@r.Current.ToString("N3")</td><td>@r.Days30.ToString("N3")</td><td>@r.Days60.ToString("N3")</td><td>@r.Days90.ToString("N3")</td><td>@r.Older.ToString("N3")</td><td>@r.Total.ToString("N3")</td><td><a class="btn btn-default btn-sm" href="@Url.Action("CustomerAgeing",new {companyId,ledgerAccountId=r.AccountId,to=dateTo})">@tr("Details","التفاصيل")</a></td></tr>
+            }
+            @if(!rows.Skip(customer.HasValue?0:(Model.Page-1)*25).Any()){<tr><td colspan="8">@tr("No outstanding invoices on this page.","لا توجد فواتير مستحقة في هذه الصفحة.")</td></tr>}
+            </tbody><tfoot><tr><th>@tr("Total","الإجمالي")</th><th>@rows.Sum(r=>r.Current).ToString("N3")</th><th>@rows.Sum(r=>r.Days30).ToString("N3")</th><th>@rows.Sum(r=>r.Days60).ToString("N3")</th><th>@rows.Sum(r=>r.Days90).ToString("N3")</th><th>@rows.Sum(r=>r.Older).ToString("N3")</th><th>@rows.Sum(r=>r.Total).ToString("N3")</th><th></th></tr></tfoot></table></div>
+            if(customer.HasValue){
+                <h3 class="h6">@tr("Invoice details","تفاصيل الفواتير")</h3>
+                <div style="overflow:auto"><table class="table table-striped table-bordered"><thead><tr><th>@tr("Invoice / Store / POS","الفاتورة / الفرع / نقطة البيع")</th><th>@tr("Invoice date","تاريخ الفاتورة")</th><th>@tr("Due date","تاريخ الاستحقاق")</th><th>@tr("Overdue days","أيام التأخير")</th><th>@tr("Outstanding","المستحق")</th></tr></thead><tbody>
+                @foreach(var r in detail.Skip((Model.Page-1)*25).Take(25)){<tr><td>@(r.InvoiceNo.HasValue?r.InvoiceNo.Value.ToString():"#"+r.InvoiceId) / @r.StoreCode / @r.PosNo</td><td>@r.InvoiceDate.ToString("dd-MM-yyyy")</td><td>@r.DueDate.ToString("dd-MM-yyyy")</td><td>@Math.Max(0,r.Days)</td><td>@r.Outstanding.ToString("N3")</td></tr>}
+                </tbody></table></div>
+            }
+            <div style="display:flex;gap:8px">
+            @if(Model.Page>1){<a class="btn btn-default" href="@Url.Action("CustomerAgeing",new {companyId,ledgerAccountId=customer,to=dateTo,page=Model.Page-1})">@tr("Previous","السابق")</a>}
+            @if((customer.HasValue?detail.Count:rows.Count)>Model.Page*25){<a class="btn btn-default" href="@Url.Action("CustomerAgeing",new {companyId,ledgerAccountId=customer,to=dateTo,page=Model.Page+1})">@tr("Next","التالي")</a>}
+            </div>
+        }
+        else if (companyId.HasValue && Model.Section == "customeroutstanding")
+        {
+            var outstanding=(ViewData["CustomerOutstanding"] as IEnumerable<AccountsController.CustomerOutstandingRow> ?? Enumerable.Empty<AccountsController.CustomerOutstandingRow>()).ToList();
+            var customer=ViewData["LedgerAccountId"] as int?;
+            var dateFrom=Model.From.ToString("dd-MM-yyyy"); var dateTo=Model.To.ToString("dd-MM-yyyy");
+            <h2 class="h5">@tr("Customer Outstanding (KWD)","مستحقات العملاء (د.ك)")</h2>
+            <p>@tr("Current posted position. Date filters apply only to invoice dates, not allocation or ledger dates. All-invoice outstanding, unallocated receipts and ledger include all posted dates.","الأرصدة المرحلة الحالية. التواريخ لتصفية الفواتير فقط. إجمالي مستحق الفواتير والمقبوضات غير المخصصة والأستاذ تشمل كل التواريخ المرحلة.")</p>
+            using(Html.BeginForm("CustomerOutstanding","Accounts",FormMethod.Get,new {@class="accounts-form accounts-range",data_enter_flow="true"}))
+            {
+                <input type="hidden" name="companyId" value="@companyId" />
+                <div><label>@tr("Customer","العميل")</label><select name="ledgerAccountId" class="form-control"><option value="">@tr("All customers","كل العملاء")</option>
+                @foreach(var a in Model.Accounts){<option value="@a.Id" selected="@(customer==a.Id?"selected":null)">@a.Code - @(arabic?a.NameAr:a.NameEn)</option>}
+                </select></div>
+                <div><label>@tr("Invoice from","الفواتير من")</label><input name="from" class="form-control" data-pos-date dir="ltr" inputmode="numeric" maxlength="10" required value="@dateFrom" /></div>
+                <div><label>@tr("Invoice to","الفواتير إلى")</label><input name="to" class="form-control" data-pos-date dir="ltr" inputmode="numeric" maxlength="10" required value="@dateTo" /></div>
+                <button type="submit" class="btn btn-primary">@tr("Search","بحث")</button>
+                <a class="btn btn-default" href="@Url.Action("CustomerOutstanding",new {companyId})">@tr("Clear","مسح")</a>
+                if(Model.Can("AR_STMT_PRINT")){<a class="btn btn-default" target="_blank" rel="noopener" href="@Url.Action("PrintCustomerOutstanding",new {companyId,ledgerAccountId=customer,from=dateFrom,to=dateTo})">@tr("Print PDF","طباعة PDF")</a>}
+            }
+            <p><strong>@tr("Filtered outstanding","المستحق حسب التصفية"): @outstanding.Sum(r=>r.Outstanding).ToString("N3") | @tr("All invoice outstanding","مستحق كل الفواتير"): @outstanding.Sum(r=>r.AllOutstanding).ToString("N3") | @tr("Unallocated receipts","مقبوضات غير مخصصة"): @outstanding.Sum(r=>r.Available).ToString("N3") | @tr("Net ledger","صافي الأستاذ"): @AccountsController.GeneralLedgerBalance(outstanding.Sum(r=>r.Ledger))</strong></p>
+            <div style="overflow:auto"><table class="table table-striped table-bordered"><thead><tr>
+            <th>@tr("Customer","العميل")</th><th>@tr("Original credit sales","المبيعات الآجلة")</th><th>@tr("Debit notes","إشعارات مدينة")</th><th>@tr("Credit notes","إشعارات دائنة")</th><th>@tr("Allocated receipts","المقبوضات المخصصة")</th><th>@tr("Filtered due","المستحق حسب التصفية")</th><th>@tr("All invoices due","مستحق كل الفواتير")</th><th>@tr("Unallocated receipts","مقبوضات غير مخصصة")</th><th>@tr("Net ledger","صافي الأستاذ")</th><th>@tr("Residual","الفرق")</th><th>@tr("Actions","الإجراءات")</th></tr></thead><tbody>
+            @foreach(var r in outstanding.Skip((Model.Page-1)*25).Take(25)){
+                <tr><td>@r.Code - @(arabic?r.NameAr:r.NameEn)</td><td>@r.Original.ToString("N3")</td><td>@r.DebitNotes.ToString("N3")</td><td>@r.CreditNotes.ToString("N3")</td><td>@r.Receipts.ToString("N3")</td><td>@r.Outstanding.ToString("N3")</td><td>@r.AllOutstanding.ToString("N3")</td><td>@r.Available.ToString("N3")</td><td>@AccountsController.GeneralLedgerBalance(r.Ledger)</td><td>@r.Difference.ToString("N3")</td><td>
+                <a class="btn btn-default btn-sm" href="@Url.Action("CreditInvoices",new {companyId,ledgerAccountId=r.AccountId,from=dateFrom,to=dateTo})">@tr("Invoices","الفواتير")</a>
+                <a class="btn btn-default btn-sm" href="@Url.Action("CustomerStatement",new {companyId,ledgerAccountId=r.AccountId})">@tr("Statement","كشف الحساب")</a>
+                </td></tr>
+            }
+            @if(!outstanding.Skip((Model.Page-1)*25).Any()){<tr><td colspan="11">@tr("No customers on this page.","لا يوجد عملاء في هذه الصفحة.")</td></tr>}
+            </tbody><tfoot><tr><th>@tr("All filtered customers","كل العملاء المحددين")</th><th>@outstanding.Sum(r=>r.Original).ToString("N3")</th><th>@outstanding.Sum(r=>r.DebitNotes).ToString("N3")</th><th>@outstanding.Sum(r=>r.CreditNotes).ToString("N3")</th><th>@outstanding.Sum(r=>r.Receipts).ToString("N3")</th><th>@outstanding.Sum(r=>r.Outstanding).ToString("N3")</th><th>@outstanding.Sum(r=>r.AllOutstanding).ToString("N3")</th><th>@outstanding.Sum(r=>r.Available).ToString("N3")</th><th>@AccountsController.GeneralLedgerBalance(outstanding.Sum(r=>r.Ledger))</th><th>@outstanding.Sum(r=>r.Difference).ToString("N3")</th><th></th></tr></tfoot></table></div>
+            <p>@tr("Residual = net ledger - all invoice outstanding + unallocated receipts. Opening balances, unallocated notes and other postings may explain the difference; it is not automatically an error.","الفرق = صافي الأستاذ - مستحق كل الفواتير + المقبوضات غير المخصصة. قد ينتج عن أرصدة افتتاحية أو إشعارات غير مخصصة أو قيود أخرى، وليس خطأ بالضرورة.")</p>
+            <div style="display:flex;gap:8px">
+            @if(Model.Page>1){<a class="btn btn-default" href="@Url.Action("CustomerOutstanding",new {companyId,ledgerAccountId=customer,from=dateFrom,to=dateTo,page=Model.Page-1})">@tr("Previous","السابق")</a>}
+            @if(outstanding.Count>Model.Page*25){<a class="btn btn-default" href="@Url.Action("CustomerOutstanding",new {companyId,ledgerAccountId=customer,from=dateFrom,to=dateTo,page=Model.Page+1})">@tr("Next","التالي")</a>}
+            </div>
+        }
+        else if (companyId.HasValue && Model.Section == "advancereceipts")
+        {
+            var advances=(ViewData["AdvanceReceipts"] as IEnumerable<POS.Controllers.AccountsController.AdvanceReceiptRow> ?? Enumerable.Empty<POS.Controllers.AccountsController.AdvanceReceiptRow>()).ToList();
+            var customer=ViewData["LedgerAccountId"] as int?;
+            var dateFrom=Model.From.ToString("dd-MM-yyyy"); var dateTo=Model.To.ToString("dd-MM-yyyy");
+            <h2 class="h5">@tr("Advance Receipts / Unallocated Payments", "المقبوضات المقدمة / الدفعات غير المخصصة")</h2>
+            <p>@tr("Current unallocated receipt credit, not net customer balance or historical as-of balance. Dates filter receipt dates.", "رصيد سندات القبض غير المخصص حاليا، وليس صافي رصيد العميل أو رصيدا تاريخيا. التواريخ لتصفية تواريخ القبض.")</p>
+            using (Html.BeginForm("AdvanceReceipts", "Accounts", FormMethod.Get, new { @class="accounts-form accounts-range", data_enter_flow="true" }))
+            {
+                <input type="hidden" name="companyId" value="@companyId" />
+                <div><label>@tr("Customer","العميل")</label><select name="ledgerAccountId" class="form-control"><option value="">@tr("All customers","كل العملاء")</option>
+                @foreach(var a in Model.Accounts){<option value="@a.Id" selected="@(customer==a.Id?"selected":null)">@a.Code - @(arabic?a.NameAr:a.NameEn)</option>}
+                </select></div>
+                <div><label>@tr("From","من")</label><input name="from" class="form-control" data-pos-date dir="ltr" inputmode="numeric" maxlength="10" required value="@dateFrom" /></div>
+                <div><label>@tr("To","إلى")</label><input name="to" class="form-control" data-pos-date dir="ltr" inputmode="numeric" maxlength="10" required value="@dateTo" /></div>
+                <button type="submit" class="btn btn-primary">@tr("Search","بحث")</button>
+                <a class="btn btn-default" href="@Url.Action("AdvanceReceipts",new {companyId})">@tr("Clear","مسح")</a>
+            }
+            if(advances.Any()) { <p><strong>@tr("Total unallocated for filtered receipts (KWD)","إجمالي المقبوضات غير المخصصة") : @advances[0].FilteredTotal.ToString("N3")</strong></p> }
+            <div style="overflow:auto"><table class="table table-striped table-bordered">
+            <thead><tr><th>@tr("Receipt","سند القبض")</th><th>@tr("Date","التاريخ")</th><th>@tr("Customer","العميل")</th><th>@tr("Original credit","المبلغ الأصلي")</th><th>@tr("Allocated","المخصص")</th><th>@tr("Available","المتاح")</th><th>@tr("Actions","الإجراءات")</th></tr></thead><tbody>
+            @foreach(var r in advances.Take(25)){
+                <tr><td>@r.VoucherNo</td><td>@r.JournalDate.ToString("dd-MM-yyyy")</td><td>@r.Code - @(arabic?r.NameAr:r.NameEn)</td><td>@r.OriginalAmount.ToString("N3")</td><td>@r.Allocated.ToString("N3")</td><td>@r.Available.ToString("N3")</td><td>
+                <a class="btn btn-default btn-sm" href="@Url.Action("ReceiptVoucher",new {companyId,journalId=r.Id})">@tr("Open receipt","فتح السند")</a>
+                @if(Model.Can("AR_ALLOCATE")){<a class="btn btn-primary btn-sm" href="@Url.Action("CreditInvoices",new {companyId,ledgerAccountId=r.AccountId,from="01-01-1900",to=DateTime.Today.ToString("dd-MM-yyyy")})">@tr("Allocate to invoice","تخصيص للفاتورة")</a>}
+                </td></tr>
+            }
+            @if(!advances.Any()){<tr><td colspan="7">@tr("No eligible unallocated receipts on this page.","لا توجد مقبوضات غير مخصصة في هذه الصفحة.")</td></tr>}
+            </tbody></table></div>
+            <div style="display:flex;gap:8px">
+            @if(Model.Page>1){<a class="btn btn-default" href="@Url.Action("AdvanceReceipts",new {companyId,from=dateFrom,to=dateTo,ledgerAccountId=customer,page=Model.Page-1})">@tr("Previous","السابق")</a>}
+            @if(advances.Count>25){<a class="btn btn-default" href="@Url.Action("AdvanceReceipts",new {companyId,from=dateFrom,to=dateTo,ledgerAccountId=customer,page=Model.Page+1})">@tr("Next","التالي")</a>}
+            </div>
+        }
+        else if (companyId.HasValue && Model.Section == "creditinvoices") { Html.RenderPartial("_CreditInvoices", Model); }
         else if (companyId.HasValue && Model.Section == "trial")
         {
             <h2 class="h5">Trial Balance</h2>

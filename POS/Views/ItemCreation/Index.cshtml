@@ -328,7 +328,8 @@
                     <div class="col-md-8">
                         <span class="input-group">
                             <label class="col-form-label col-form-label-sm font-weight-bold pb-0 text-white px-2">@POS.Localization.Content.Search :</label>
-                            <input type="text" name="txItemSearch" id="txItemSearch" class="form-control form-control-sm font-weight-bold" />
+                            <input type="text" name="txItemSearch" id="txItemSearch" class="form-control form-control-sm font-weight-bold"
+                                   placeholder="@(Convert.ToString(Session["lang"]).StartsWith("ar", StringComparison.OrdinalIgnoreCase) ? "ابحث عن صنف أو باركود" : "Search item or barcode")" />
                         </span>
                     </div>
                 </div>

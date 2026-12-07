@@ -165,7 +165,7 @@
           <rd:TypeName>System.String</rd:TypeName>
         </Field>
         <Field Name="Ds_CustName">
-          <DataField>Ds_CustName</DataField>
+          <DataField>Ds_Cust</DataField>
           <rd:TypeName>System.String</rd:TypeName>
         </Field>
         <Field Name="Ds_BarCode">
@@ -1821,7 +1821,7 @@
                             <Paragraph>
                               <TextRuns>
                                 <TextRun>
-                                  <Value>="PaymentMode : " &amp; First(Fields!PaymentModeDisplay.Value, "DataSet1")</Value>
+                                  <Value>=IIF(UCase(First(Fields!PaymentModeDisplay.Value, "DataSet1")) = "CREDIT", "Credit / آجل - " &amp; First(Fields!Ds_CustName.Value, "DataSet1") &amp; " | Due at sale: " &amp; Format(First(Fields!Ds_Amount.Value, "DataSet1"), "0.000"), "PaymentMode : " &amp; First(Fields!PaymentModeDisplay.Value, "DataSet1"))</Value>
                                   <Style>
                                     <FontSize>9pt</FontSize>
                                   </Style>

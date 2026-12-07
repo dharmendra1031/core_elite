@@ -24,7 +24,7 @@ using POS.Repository;
 
 namespace RestroWeb.Controllers
 {
-    public class ItemCreationController : Controller
+    public partial class ItemCreationController : Controller
     {
         public GenericUnitOfWork _unitOfWork = new GenericUnitOfWork();
         private POSDBMEntities db = new POSDBMEntities();
@@ -151,6 +151,11 @@ namespace RestroWeb.Controllers
         [HttpPost]
         public JsonResult Index(ItemCreateViewModel model)
         {
+            return SaveItem(model, false);
+        }
+
+        private JsonResult SaveItem(ItemCreateViewModel model, bool bulkCreate)
+        {
             if (Session["UserName"] == null)
                 return Json(new { success = false, message = "Session expired" });
 
@@ -187,6 +192,18 @@ EXEC @LockResult=sys.sp_getapplock
     @Resource=N'DAR-EZWAH-INVENTORY-V1',
     @LockMode='Exclusive', @LockOwner='Transaction', @LockTimeout=15000;
 IF @LockResult<0 THROW 56402, 'Inventory is busy. Retry item save.', 1;");
+
+                    // Bulk creation must never update an existing product or reuse another item's barcode.
+                    // Run this check under the same inventory transaction lock as the original save.
+                    if (bulkCreate)
+                    {
+                        string conflict = ValidateBulkItem(model, IsSubGroupAuto(db));
+                        if (conflict != null)
+                        {
+                            transaction.Rollback();
+                            return Json(new { success = false, message = conflict });
+                        }
+                    }
 
                     ModelState countryState;
                     if ((ModelState.TryGetValue("Item.CountryId", out countryState) && countryState.Errors.Count > 0) ||
@@ -290,6 +307,19 @@ IF @LockResult<0 THROW 56402, 'Inventory is busy. Retry item save.', 1;");
                                 success = false,
                                 message = "Selected SubGroup does not belong to the selected Group."
                             });
+                        }
+                    }
+
+                    // In bulk mode a blank item code uses the same existing generator,
+                    // after resolving the subgroup and acquiring the inventory lock.
+                    if (bulkCreate && string.IsNullOrWhiteSpace(model.Item.BarCode))
+                    {
+                        model.Item.BarCode = NextItemCode(selectedGroupCode, selectedSubGroup.SubGroupCode.Value);
+                        string newCode = model.Item.BarCode;
+                        if (newCode.Length > 20 || db.POS_ITEM.Any(x => x.Product_No == newCode || x.BarCode == newCode))
+                        {
+                            transaction.Rollback();
+                            return Json(new { success = false, message = "Generated product number conflicts with an existing item. Supply a unique item code." });
                         }
                     }
 
@@ -770,8 +800,8 @@ DROP TABLE #CurrentStorePacking;",
         {
             int pageSize = 10;
 
-            var query = _unitOfWork.GetRepositoryInstance<POS_ITEM>()
-                .GetAllRecordsIQueryable();
+            IQueryable<POS_ITEM> query = db.POS_ITEM.AsNoTracking();
+            ItemSearch = (ItemSearch ?? "").Trim();
 
             // ✅ IMPORTANT FIX
             if (!string.IsNullOrEmpty(ItemSearch))
@@ -780,7 +810,8 @@ DROP TABLE #CurrentStorePacking;",
                     x.Product_NameArb.Contains(ItemSearch) ||
                     x.Product_NameEng.Contains(ItemSearch) ||
                     x.Product_Group.Contains(ItemSearch) ||
-                    x.BarCode.Contains(ItemSearch)
+                    x.BarCode.Contains(ItemSearch) ||
+                    db.POS_ItemPacking.Any(p => p.Product_No == x.Product_No && p.BarCode.Contains(ItemSearch))
                 );
             }
 
@@ -954,20 +985,7 @@ DROP TABLE #CurrentStorePacking;",
                 //string prefix = groupCode + subGroupCode;
                 int g = int.Parse(groupCode);
                 int sg = int.Parse(subGroupCode);
-                string prefix = g.ToString("000") + sg.ToString("000");
-
-                int nextNumber = 1;
-
-                var result = db.Database.SqlQuery<int?>(
-    "SELECT MAX(CAST(RIGHT(BarCode, 4) AS INT)) FROM POS_ITEM WHERE ISNUMERIC(RIGHT(BarCode,4)) = 1"
-).FirstOrDefault();
-
-                if (result.HasValue)
-                {
-                    nextNumber = result.Value + 1;
-                }
-
-                string newCode = prefix + nextNumber.ToString("D4");
+                string newCode = NextItemCode(g, sg);
 
                 return Json(new { success = true, code = newCode }, JsonRequestBehavior.AllowGet);
             }
@@ -976,6 +994,20 @@ DROP TABLE #CurrentStorePacking;",
                 return Json(new { success = false, message = ex.Message }, JsonRequestBehavior.AllowGet);
             }
         }
+        private string NextItemCode(int g, int sg)
+        {
+            string prefix = g.ToString("000") + sg.ToString("000");
+            int nextNumber = 1;
+            var result = db.Database.SqlQuery<int?>(
+                "SELECT MAX(CAST(RIGHT(BarCode, 4) AS INT)) FROM POS_ITEM WHERE ISNUMERIC(RIGHT(BarCode,4)) = 1"
+            ).FirstOrDefault();
+            if (result.HasValue)
+            {
+                nextNumber = result.Value + 1;
+            }
+            return prefix + nextNumber.ToString("D4");
+        }
+
         [HttpGet]
         public JsonResult CheckBarcodePacking(string barcode, string itemId)
         {

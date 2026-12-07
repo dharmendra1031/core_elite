@@ -1,0 +1,48 @@
+@model POS.Models.AccountingPage
+@using POS.Controllers
+@using System.Collections.Generic
+@using System.Linq
+@{
+    var ar = Convert.ToString(Session["lang"]).StartsWith("ar", StringComparison.OrdinalIgnoreCase);
+    Func<string,string,string> tr = (en, arabic) => ar ? arabic : en;
+    var customers = (List<AccountsController.CustomerProfileRow>)ViewData["Customers"];
+}
+<h2 class="h5">@tr("Customer Master", "بيانات العملاء")</h2>
+<p>@tr("Register an existing individual customer ledger. Create it in Chart of Accounts first if necessary. Do not register inventory or other asset ledgers.", "سجل حساب العميل الفردي الموجود. أنشئ الحساب في دليل الحسابات أولاً عند الحاجة. لا تسجل حسابات المخزون أو الأصول الأخرى.")</p>
+@if(Model.Can("AR_ADD")) {
+    using(Html.BeginForm("RegisterCustomer","Accounts",FormMethod.Post,new { @class="accounts-form", data_enter_flow="true" })) {
+        @Html.AntiForgeryToken()
+        <input type="hidden" name="companyId" value="@Model.Company.Id" />
+        <div class="form-row align-items-end">
+            <div class="form-group col-md-8"><label for="customerAccount">@tr("Individual customer ledger", "حساب العميل الفردي")</label>
+                <select class="form-control" name="accountId" id="customerAccount" required><option value="">@tr("Select account", "اختر الحساب")</option>
+                @foreach(var a in Model.Accounts) { <option value="@a.Id">@a.Code - @(ar ? a.NameAr : a.NameEn)</option> }
+                </select>
+            </div>
+            <div class="form-group col-md-4"><button class="btn btn-success" type="submit">@tr("Register Customer", "تسجيل العميل")</button></div>
+        </div>
+    }
+}
+<p class="small">@tr("Credit limit and payment days are reference settings only; no invoice allocation or sales blocking is enabled.", "حد الائتمان ومدة الدفع إعدادات مرجعية فقط؛ لا يوجد تخصيص للفواتير أو منع للبيع.")</p>
+@foreach(var c in customers.Take(25)) {
+    <div class="border rounded p-2 mb-2">
+        <strong>@c.Code - @(ar ? c.NameAr : c.NameEn)</strong> @(!c.IsActive ? tr("(Inactive)", "(غير نشط)") : "")
+        @if(Model.Can("AR_STMT_VIEW")) { <a class="btn btn-sm btn-outline-primary" href="@Url.Action("CustomerStatement",new {companyId=Model.Company.Id,ledgerAccountId=c.AccountId})">@tr("Statement", "كشف الحساب")</a> }
+        @using(Html.BeginForm("SaveCustomerProfile","Accounts",FormMethod.Post,new { @class="accounts-form", data_enter_flow="true" })) {
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="companyId" value="@Model.Company.Id" /><input type="hidden" name="accountId" value="@c.AccountId" />
+            <div class="form-row align-items-end">
+                <div class="form-group col-md-3"><label for="phone-@c.AccountId">@tr("Phone", "الهاتف")</label><input class="form-control" id="phone-@c.AccountId" name="phone" maxlength="50" value="@c.Phone" readonly="@(!Model.Can("AR_EDIT") ? "readonly" : null)" /></div>
+                <div class="form-group col-md-3"><label for="email-@c.AccountId">@tr("Email", "البريد الإلكتروني")</label><input class="form-control" id="email-@c.AccountId" name="email" type="email" maxlength="150" value="@c.Email" readonly="@(!Model.Can("AR_EDIT") ? "readonly" : null)" /></div>
+                <div class="form-group col-md-2"><label for="limit-@c.AccountId">@tr("Credit limit (KWD)", "حد الائتمان (د.ك)")</label><input class="form-control" id="limit-@c.AccountId" name="creditLimit" type="number" min="0" step="0.001" required value="@c.CreditLimit.ToString("0.000",System.Globalization.CultureInfo.InvariantCulture)" readonly="@(!Model.Can("AR_EDIT") ? "readonly" : null)" /></div>
+                <div class="form-group col-md-2"><label for="days-@c.AccountId">@tr("Payment days", "أيام الدفع")</label><input class="form-control" id="days-@c.AccountId" name="paymentDays" type="number" min="0" max="3650" required value="@c.PaymentDays" readonly="@(!Model.Can("AR_EDIT") ? "readonly" : null)" /></div>
+                @if(Model.Can("AR_EDIT")) { <div class="form-group col-md-2"><button class="btn btn-primary" type="submit">@tr("Save", "حفظ")</button></div> }
+            </div>
+        }
+    </div>
+}
+@if(customers.Count==0) { <p>@tr("No registered customers.", "لا يوجد عملاء مسجلون.")</p> }
+<div class="d-flex" style="gap:8px">
+@if(Model.Page>1) { <a class="btn btn-secondary" href="@Url.Action("CustomerMaster",new {companyId=Model.Company.Id,page=Model.Page-1})">@tr("Previous", "السابق")</a> }
+@if(customers.Count>25) { <a class="btn btn-secondary" href="@Url.Action("CustomerMaster",new {companyId=Model.Company.Id,page=Model.Page+1})">@tr("Next", "التالي")</a> }
+</div>

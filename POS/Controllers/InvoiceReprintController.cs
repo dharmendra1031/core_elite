@@ -55,7 +55,7 @@ namespace POS.Controllers {
            (minimum.HasValue&&Math.Abs(minimum.Value)>999999999999999.999m)||(maximum.HasValue&&Math.Abs(maximum.Value)>999999999999999.999m)||
            (minimum.HasValue&&Math.Round(minimum.Value,3)!=minimum.Value)||(maximum.HasValue&&Math.Round(maximum.Value,3)!=maximum.Value))model.Error="Enter valid amounts with up to 3 decimal places; minimum must not exceed maximum.";
    else if(model.Pos<0||model.Pos>short.MaxValue||!model.Stores.Any(x=>x.Value.Trim()==model.Store))model.Error="Select a valid store/POS.";
-   else if(!new[]{"","CASH","KNET","SPLIT","LINK","VISA","MASTERCARD","AMEX","COUPON"}.Contains(model.PaymentMode))model.Error="Select a valid payment mode.";
+   else if(!new[]{"","CASH","KNET","SPLIT","LINK","CREDIT","VISA","MASTERCARD","AMEX","COUPON"}.Contains(model.PaymentMode))model.Error="Select a valid payment mode.";
    model.Approved=Approved(scope,scope.Ask||PasswordPos(scope,model.Store,model.Pos)>0);
    if(model.Approved&&model.Error==null) {
     try {
@@ -101,6 +101,8 @@ namespace POS.Controllers {
       new SqlParameter("@PosNo",header.Ds_PosNo.Value),new SqlParameter("@InvoiceNo",header.Ds_InvoiceNo.Value)).ToList();
     if(rows.Count==0)return HttpNotFound("Invoice details or company setup not found.");
     foreach(var row in rows){DateTime date;if(DateTime.TryParseExact((row.Ds_Date??"").Trim(),new[]{"yyyy-MM-dd","dd-MM-yyyy","dd/MM/yyyy","yyyy-MM-dd HH:mm:ss"},CultureInfo.InvariantCulture,DateTimeStyles.None,out date))row.Ds_Date=date.ToString("dd-MM-yyyy");}
+    if(string.Equals(header.Ds_PayMode,"CREDIT",StringComparison.OrdinalIgnoreCase))
+      foreach(var row in rows) row.Ds_Cust=header.Ds_CustName;
     PrintInvoice.PrepareDiscountPrint(rows);
     byte[] pdf;
     using(var report=new LocalReport()) {

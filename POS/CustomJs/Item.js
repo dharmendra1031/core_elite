@@ -461,32 +461,25 @@ function setGroupText(groupId) {
     }
 }
 
+let groupDropdownRequest;
 function loadGroupDropdown(term, callback) {
 
-    $.ajax({
+    if (groupDropdownRequest) groupDropdownRequest.abort();
+    groupDropdownRequest = $.ajax({
         url: '/ItemCreation/SearchGroup',
         type: 'GET',
         data: { term: term },
         success: function (data) {
 
-            var menu = $("#GroupDropdownMenu");
-            menu.empty();
-
-            $.each(data, function (i, item) {
-                var html = '<div class="dropdown-item dyn-item" data-value="' + item.id + '">'
-                    + item.text +
-                    '</div>';
-
-                menu.append(html);
-            });
+            groupDropdown.render(data);
 
             // IMPORTANT: call callback AFTER binding
             if (callback) {
                 callback();
             }
         },
-        error: function () {
-            console.error("Failed to load group dropdown");
+        error: function (_, status) {
+            if (status !== 'abort') console.error("Failed to load group dropdown");
         }
     });
 }
@@ -675,7 +668,7 @@ function RowDoubleClick() {
     });
 }
 
-$('#txItemSearch').on('keyup', function () {
+$('#txItemSearch').on('input', function () {
     loadItems(1); // always start from page 1
 });
 //GLOBAL FUNCTION
@@ -835,12 +828,13 @@ function initSearchableDropdown(config) {
 
     // Open dropdown
     btn.on('click', function () {
+        search.val("");
         config.load("");
         setTimeout(() => search.focus(), 100);
     });
 
     // Search typing
-    search.on("keyup", function (e) {
+    search.on("input", function (e) {
         e.stopPropagation();
         config.load($(this).val());
     });
@@ -1053,6 +1047,7 @@ function generateItemCode() {
 }
 
 let subDropdown;
+let subGroupDropdownRequest;
 
 $(document).ready(function () {
 
@@ -1066,6 +1061,7 @@ $(document).ready(function () {
 
             var groupCode = groupCodeParam || $("#GroupId").val();
             var menu = $("#SubGroupDropdownMenu");
+            if (subGroupDropdownRequest) subGroupDropdownRequest.abort();
 
             if (!groupCode || groupCode == "0") {
                 menu.find(".dyn-item").remove();
@@ -1073,10 +1069,10 @@ $(document).ready(function () {
                 return;
             }
 
-            $.getJSON('/ItemCreation/SearchSubGroup',
+            subGroupDropdownRequest = $.getJSON('/ItemCreation/SearchSubGroup',
                 { term: term, groupCode: groupCode },
                 function (data) {
-                    subDropdown.render(data);
+                    if (String($("#GroupId").val()) === String(groupCode)) subDropdown.render(data);
                 });
         },
 
@@ -1100,11 +1096,7 @@ $(document).ready(function () {
 
         load: function (term) {
 
-            $.getJSON('/ItemCreation/SearchGroup',
-                { term: term },
-                function (data) {
-                    groupDropdown.render(data);
-                });
+            loadGroupDropdown(term);
         },
 
         //onSelect: function (val) {

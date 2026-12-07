@@ -249,6 +249,8 @@ ORDER BY ISNULL(DM.Ds_DateNo, 0) DESC, DM.Ds_InvoiceNo DESC;";
             if (header == null)
                 return Json(new { success = false, message = "Original sales invoice not found, cancelled, or it is already a return invoice." }, JsonRequestBehavior.AllowGet);
 
+            if(string.Equals(header.PaymentMode,"CREDIT",StringComparison.OrdinalIgnoreCase))
+                return Json(new {success=false,message="Credit sales require the receivables return workflow."},JsonRequestBehavior.AllowGet);
             List<SalesReturnLineViewModel> lines = LoadOriginalLines(resolvedStoreCode, originalPosNo, originalInvoiceNo, false);
             ApplyInvoiceDiscount(header, lines);
 
@@ -335,6 +337,8 @@ ORDER BY ISNULL(DM.Ds_DateNo, 0) DESC, DM.Ds_InvoiceNo DESC;";
                     if (header == null)
                         throw new InvalidOperationException("Original sales invoice not found, cancelled, or it is not valid for return.");
 
+                    if(string.Equals(header.PaymentMode,"CREDIT",StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException("Credit sales require the receivables return workflow.");
                     List<SalesReturnLineViewModel> sourceLines = LoadOriginalLines(
                         resolvedStoreCode,
                         model.OriginalPosNo,

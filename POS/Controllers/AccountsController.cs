@@ -14,7 +14,7 @@ namespace POS.Controllers
     public class AccountsController : Controller
     {
         private const int PageSize = 25;
-        private static readonly string[] Sections = { "setup", "chart", "createaccount", "currency", "costcentre", "journals", "receipts", "payments", "contras", "debitnotes", "creditnotes", "ledger", "trial", "audit", "settings", "permissions", "salesposting", "inventoryposting" };
+        private static readonly string[] Sections = { "setup", "chart", "createaccount", "currency", "costcentre", "journals", "receipts", "payments", "contras", "debitnotes", "creditnotes", "ledger", "cashbook", "bankbook", "customers", "customerstatement", "customeropening", "creditinvoices", "advancereceipts", "customeroutstanding", "customerageing", "trial", "audit", "settings", "permissions", "salesposting", "inventoryposting" };
         public static readonly IReadOnlyList<string> SalesPostingRoles = Array.AsReadOnly(
             new[] { "Sales", "SalesReturn", "Cash", "Knet", "Link" });
         public static readonly IReadOnlyList<string> InventoryPostingRoles = Array.AsReadOnly(
@@ -48,7 +48,7 @@ namespace POS.Controllers
                 {
                     Section = section,
                     Page = Math.Max(1, Math.Min(page, 100000)),
-                    From = (fromDate ?? new DateTime(DateTime.Today.Year, 1, 1)).Date,
+                    From = (fromDate ?? ((section == "advancereceipts" || section == "customeroutstanding" || section == "customerageing") ? new DateTime(1900, 1, 1) : new DateTime(DateTime.Today.Year, 1, 1))).Date,
                     To = (toDate ?? DateTime.Today).Date,
                     Company = FindCompany(db)
                 };
@@ -88,9 +88,96 @@ namespace POS.Controllers
                     }
                     if (section == "createaccount" && !model.Can(editAccountId.HasValue ? "COA_EDIT" : "COA_ADD")) return new HttpStatusCodeResult(403);
                     if (section == "setup") model.CompanyProfile = ReadCompanyProfile(db);
-                    if (section == "ledger")
+                    if (section == "customerageing")
                     {
-                        model.Accounts = ReadLedgerAccounts(db, model.Company.Id);
+                        if (!OutstandingSchemaReady(db)) return new HttpStatusCodeResult(503,"Install AddNoteAllocationAR7.sql first.");
+                        model.Accounts=ReadLedgerAccounts(db,model.Company.Id,"Customer");
+                        if(ledgerAccountId.HasValue && !model.Accounts.Any(a=>a.Id==ledgerAccountId.Value)) return HttpNotFound();
+                        ViewData["LedgerAccountId"]=ledgerAccountId;
+                        var ageing=ReadCustomerAgeing(db,model.Company.Id,ledgerAccountId,model.To);
+                        if(ageing.Count>10000) return new HttpStatusCodeResult(400,"Select an individual customer (maximum 10,000 invoices).");
+                        ViewData["CustomerAgeing"]=ageing;
+                    }
+                    if (section == "customeroutstanding")
+                    {
+                        if (!OutstandingSchemaReady(db)) return new HttpStatusCodeResult(503,"Install AddNoteAllocationAR7.sql first.");
+                        model.Accounts=ReadLedgerAccounts(db,model.Company.Id,"Customer");
+                        if(ledgerAccountId.HasValue && !model.Accounts.Any(a=>a.Id==ledgerAccountId.Value)) return HttpNotFound();
+                        ViewData["LedgerAccountId"]=ledgerAccountId;
+                        var outstanding=ReadCustomerOutstanding(db,model.Company.Id,ledgerAccountId,model.From,model.To);
+                        if(outstanding.Count>10000) return new HttpStatusCodeResult(400,"Select an individual customer (maximum 10,000 customers).");
+                        ViewData["CustomerOutstanding"]=outstanding;
+                    }
+                    if (section == "advancereceipts")
+                    {
+                        if (!model.Can("RV_VIEW")) return new HttpStatusCodeResult(403);
+                        if (db.Database.SqlQuery<int>("SELECT CASE WHEN OBJECT_ID(N'dbo.ACC_ActiveReceiptAllocation',N'V') IS NULL THEN 0 ELSE 1 END").Single()!=1)
+                            return new HttpStatusCodeResult(503,"Install AddReceiptAllocationAR5.sql first.");
+                        model.Accounts=ReadLedgerAccounts(db,model.Company.Id,"Customer");
+                        if(ledgerAccountId.HasValue && !model.Accounts.Any(a=>a.Id==ledgerAccountId.Value)) return HttpNotFound();
+                        ViewData["LedgerAccountId"]=ledgerAccountId;
+                        ViewData["AdvanceReceipts"]=db.Database.SqlQuery<AdvanceReceiptRow>(@"WITH Eligible AS (
+                            SELECT j.Id,j.JournalDate,COALESCE(j.VoucherNo,'#'+CONVERT(varchar(20),j.Id)) AS VoucherNo,
+                            a.Id AS AccountId,a.Code,a.NameEn,a.NameAr,l.Credit AS OriginalAmount,
+                            CONVERT(decimal(19,3),COALESCE(x.Allocated,0)) AS Allocated,
+                            CONVERT(decimal(19,3),l.Credit-COALESCE(x.Allocated,0)) AS Available
+                            FROM dbo.ACC_Journal j JOIN dbo.ACC_JournalLine l ON l.CompanyId=j.CompanyId AND l.JournalId=j.Id
+                            JOIN dbo.ACC_CustomerLedger m ON m.CompanyId=l.CompanyId AND m.AccountId=l.AccountId
+                            JOIN dbo.ACC_Account a ON a.CompanyId=m.CompanyId AND a.Id=m.AccountId
+                            OUTER APPLY (SELECT CONVERT(decimal(19,3),SUM(z.Amount)) AS Allocated FROM dbo.ACC_ActiveReceiptAllocation z WHERE z.CompanyId=j.CompanyId AND z.ReceiptJournalId=j.Id) x
+                            WHERE j.CompanyId=@company AND j.IsPosted=1 AND j.VoucherType='Receipt' AND j.ReversesId IS NULL
+                            AND j.JournalDate BETWEEN @from AND @to AND (@account IS NULL OR l.AccountId=@account)
+                            AND l.Credit>0 AND l.Credit>COALESCE(x.Allocated,0)
+                            AND NOT EXISTS(SELECT 1 FROM dbo.ACC_Journal r WHERE r.CompanyId=j.CompanyId AND r.ReversesId=j.Id AND r.IsPosted=1)
+                            AND (SELECT COUNT(*) FROM dbo.ACC_JournalLine z WHERE z.CompanyId=j.CompanyId AND z.JournalId=j.Id AND z.Credit>0)=1
+                        ) SELECT *,CONVERT(decimal(28,3),SUM(Available) OVER()) AS FilteredTotal FROM Eligible
+                        ORDER BY JournalDate,Id OFFSET @offset ROWS FETCH NEXT 26 ROWS ONLY",
+                        Param("@company",model.Company.Id),DateParam("@from",model.From),DateParam("@to",model.To),
+                        new SqlParameter("@account",SqlDbType.Int){Value=ledgerAccountId.HasValue?(object)ledgerAccountId.Value:DBNull.Value},Param("@offset",(model.Page-1)*25)).ToList();
+                    }
+                    if (section == "creditinvoices")
+                    {
+                        if(db.Database.SqlQuery<int>("SELECT CASE WHEN OBJECT_ID(N'dbo.ACC_CreditInvoiceBalance',N'V') IS NULL OR OBJECT_ID(N'dbo.ACC_ActiveReceiptAllocation',N'V') IS NULL THEN 0 ELSE 1 END").Single()!=1)
+                            return new HttpStatusCodeResult(503,"Install AddNoteAllocationAR7.sql before opening this report.");
+                        model.Accounts=ReadLedgerAccounts(db,model.Company.Id,"Customer");
+                        if(ledgerAccountId.HasValue && !model.Accounts.Any(a=>a.Id==ledgerAccountId.Value)) return HttpNotFound();
+                        ViewData["LedgerAccountId"]=ledgerAccountId;
+                        ViewData["CreditInvoices"]=db.Database.SqlQuery<CreditInvoiceRow>(@"SELECT c.InvoiceId,c.AccountId,c.InvoiceDate,c.DueDate,c.OriginalAmount,c.JournalId,
+                            (SELECT b.Outstanding FROM dbo.ACC_CreditInvoiceBalance b WHERE b.CompanyId=c.CompanyId AND b.InvoiceId=c.InvoiceId) AS Outstanding,
+                            a.Code,a.NameEn,a.NameAr,h.Store_No AS StoreCode,ISNULL(h.Ds_PosNo,0) AS PosNo,ISNULL(h.Ds_InvoiceNo,0) AS InvoiceNo,j.VoucherNo,
+                            CAST(CASE WHEN EXISTS(SELECT 1 FROM dbo.ACC_Journal r WHERE r.CompanyId=j.CompanyId AND r.ReversesId=j.Id AND r.IsPosted=1) THEN 1 ELSE 0 END AS bit) AS IsReversed
+                            FROM dbo.ACC_CreditInvoice c JOIN dbo.ACC_Account a ON a.CompanyId=c.CompanyId AND a.Id=c.AccountId
+                            JOIN dbo.POS_DayMast h ON h.id=c.InvoiceId JOIN dbo.ACC_Journal j ON j.CompanyId=c.CompanyId AND j.Id=c.JournalId
+                            WHERE c.CompanyId=@company AND c.InvoiceDate BETWEEN @from AND @to AND (@account IS NULL OR c.AccountId=@account)
+                            ORDER BY c.InvoiceDate DESC,c.InvoiceId DESC OFFSET @offset ROWS FETCH NEXT 26 ROWS ONLY",
+                            Param("@company",model.Company.Id),Param("@from",model.From),Param("@to",model.To),
+                            new SqlParameter("@account",SqlDbType.Int){Value=ledgerAccountId.HasValue?(object)ledgerAccountId.Value:DBNull.Value},Param("@offset",(model.Page-1)*25)).ToList();
+                        if(ledgerAccountId.HasValue && model.Can("AR_ALLOCATE") && model.Can("RV_VIEW"))
+                            ViewData["AllocationReceipts"]=db.Database.SqlQuery<AllocationReceiptRow>(@"SELECT TOP (200) j.Id,j.VoucherNo,j.JournalDate,
+                                l.Credit-ISNULL((SELECT CONVERT(decimal(19,3),SUM(x.Amount)) FROM dbo.ACC_ActiveReceiptAllocation x WHERE x.CompanyId=j.CompanyId AND x.ReceiptJournalId=j.Id),0) AS Available
+                                FROM dbo.ACC_Journal j JOIN dbo.ACC_JournalLine l ON l.CompanyId=j.CompanyId AND l.JournalId=j.Id
+                                WHERE j.CompanyId=@company AND l.AccountId=@account AND l.Credit>0 AND j.IsPosted=1 AND j.VoucherType='Receipt' AND j.ReversesId IS NULL
+                                AND NOT EXISTS(SELECT 1 FROM dbo.ACC_Journal r WHERE r.CompanyId=j.CompanyId AND r.ReversesId=j.Id AND r.IsPosted=1)
+                                AND (SELECT COUNT(*) FROM dbo.ACC_JournalLine z WHERE z.CompanyId=j.CompanyId AND z.JournalId=j.Id AND z.Credit>0)=1
+                                AND l.Credit>ISNULL((SELECT CONVERT(decimal(19,3),SUM(x.Amount)) FROM dbo.ACC_ActiveReceiptAllocation x WHERE x.CompanyId=j.CompanyId AND x.ReceiptJournalId=j.Id),0)
+                                ORDER BY j.JournalDate,j.Id",Param("@company",model.Company.Id),Param("@account",ledgerAccountId.Value)).ToList();
+                        if(ledgerAccountId.HasValue && model.Can("AR_NOTE_ALLOCATE"))
+                            ViewData["AllocationNotes"]=ReadAllocationNotes(db,model.Company.Id,ledgerAccountId.Value,model.Can("DN_VIEW"),model.Can("CN_VIEW"),null);
+                    }
+                    if (section == "customeropening")
+                    {
+                        model.Accounts = ReadOpeningAccounts(db,model.Company.Id,true);
+                        ViewData["OpeningOffsets"] = ReadOpeningAccounts(db,model.Company.Id,false);
+                        ViewData["CustomerOpenings"] = ReadCustomerOpenings(db,model.Company.Id,model.Page);
+                    }
+                    if (section == "customers")
+                    {
+                        model.Accounts = ReadLedgerAccounts(db, model.Company.Id, "CustomerCandidate");
+                        ViewData["Customers"] = ReadCustomerProfiles(db, model.Company.Id, model.Page);
+                    }
+                    if (section == "ledger" || section == "cashbook" || section == "bankbook" || section == "customerstatement")
+                    {
+                        model.Accounts = ReadLedgerAccounts(db, model.Company.Id, BookAccountType(section));
                         if (ledgerAccountId.HasValue)
                         {
                             if (!model.Accounts.Any(a => a.Id == ledgerAccountId.Value)) return HttpNotFound();
@@ -340,11 +427,22 @@ namespace POS.Controllers
             public decimal Closing { get { return Opening + Debit - Credit; } }
         }
 
-        private static List<LedgerAccount> ReadLedgerAccounts(POSDBMEntities db, int companyId)
+        private static string BookAccountType(string section)
+        {
+            return section == "cashbook" ? "Cash" : section == "bankbook" ? "Bank" : section == "customerstatement" ? "Customer" : "";
+        }
+
+        private static List<LedgerAccount> ReadLedgerAccounts(POSDBMEntities db, int companyId, string bookType = "")
         {
             return db.Database.SqlQuery<LedgerAccount>(@"SELECT Id,Code,NameEn,NameAr,AccountType,ParentId,IsGroup,IsActive,
                 CAST(0 AS decimal(19,3)) AS Opening,CAST(0 AS decimal(19,3)) AS Debit,CAST(0 AS decimal(19,3)) AS Credit
-                FROM dbo.ACC_Account WHERE CompanyId=@company AND IsGroup=0 ORDER BY Code,Id",Param("@company",companyId)).ToList();
+                FROM dbo.ACC_Account WHERE CompanyId=@company AND IsGroup=0
+                AND (@bookType='' OR (AccountType='Asset' AND CashBankType=@bookType)
+                  OR (@bookType='Customer' AND EXISTS (SELECT 1 FROM dbo.ACC_CustomerLedger m WHERE m.CompanyId=ACC_Account.CompanyId AND m.AccountId=ACC_Account.Id))
+                  OR (@bookType='CustomerCandidate' AND AccountType='Asset' AND CashBankType='None' AND IsControl=0 AND IsActive=1
+                    AND NOT EXISTS(SELECT 1 FROM dbo.ACC_SupplierAccount m WHERE m.CompanyId=ACC_Account.CompanyId AND m.AccountId=ACC_Account.Id)
+                    AND NOT EXISTS(SELECT 1 FROM dbo.ACC_CustomerLedger m WHERE m.CompanyId=ACC_Account.CompanyId AND m.AccountId=ACC_Account.Id)))
+                ORDER BY Code,Id",Param("@company",companyId),Param("@bookType",bookType)).ToList();
         }
 
         // One statement reads opening and period movements. Reversals are ordinary posted lines.
@@ -402,6 +500,498 @@ namespace POS.Controllers
         [HttpGet]
         public ActionResult PrintGeneralLedger(int companyId, int ledgerAccountId, string from, string to)
         {
+            return PrintLedgerBook(companyId,ledgerAccountId,from,to,"ledger");
+        }
+
+        [HttpGet]
+        public ActionResult CashBook(int? companyId, int? ledgerAccountId = null, string from = null, string to = null)
+        {
+            return Index(companyId,"cashbook",from:from,to:to,ledgerAccountId:ledgerAccountId);
+        }
+
+        [HttpGet]
+        public ActionResult BankBook(int? companyId, int? ledgerAccountId = null, string from = null, string to = null)
+        {
+            return Index(companyId,"bankbook",from:from,to:to,ledgerAccountId:ledgerAccountId);
+        }
+
+        [HttpGet]
+        public ActionResult PrintCashBook(int companyId, int ledgerAccountId, string from, string to)
+        {
+            return PrintLedgerBook(companyId,ledgerAccountId,from,to,"cashbook");
+        }
+
+        [HttpGet]
+        public ActionResult PrintBankBook(int companyId, int ledgerAccountId, string from, string to)
+        {
+            return PrintLedgerBook(companyId,ledgerAccountId,from,to,"bankbook");
+        }
+
+        public sealed class CustomerProfileRow
+        {
+            public int AccountId { get; set; }
+            public string Code { get; set; }
+            public string NameEn { get; set; }
+            public string NameAr { get; set; }
+            public bool IsActive { get; set; }
+            public string Phone { get; set; }
+            public string Email { get; set; }
+            public decimal CreditLimit { get; set; }
+            public int PaymentDays { get; set; }
+        }
+        private static List<CustomerProfileRow> ReadCustomerProfiles(POSDBMEntities db,int companyId,int page)
+        {
+            return db.Database.SqlQuery<CustomerProfileRow>(@"SELECT a.Id AS AccountId,a.Code,a.NameEn,a.NameAr,a.IsActive,
+                COALESCE(p.Phone,N'') AS Phone,COALESCE(p.Email,N'') AS Email,
+                COALESCE(p.CreditLimit,0) AS CreditLimit,COALESCE(p.PaymentDays,0) AS PaymentDays
+                FROM dbo.ACC_CustomerLedger m JOIN dbo.ACC_Account a ON a.CompanyId=m.CompanyId AND a.Id=m.AccountId
+                LEFT JOIN dbo.ACC_CustomerProfile p ON p.CompanyId=m.CompanyId AND p.AccountId=m.AccountId
+                WHERE m.CompanyId=@company ORDER BY a.Code,a.Id OFFSET @offset ROWS FETCH NEXT 26 ROWS ONLY",
+                Param("@company",companyId),Param("@offset",(page-1)*25)).ToList();
+        }
+        [HttpGet]
+        public ActionResult CustomerMaster(int? companyId,int page=1) { return Index(companyId,"customers",page:page); }
+        [HttpGet]
+        public ActionResult CustomerStatement(int? companyId,int? ledgerAccountId=null,string from=null,string to=null)
+        { return Index(companyId,"customerstatement",from:from,to:to,ledgerAccountId:ledgerAccountId); }
+        [HttpGet]
+        public ActionResult PrintCustomerStatement(int companyId,int ledgerAccountId,string from,string to)
+        { return PrintLedgerBook(companyId,ledgerAccountId,from,to,"customerstatement"); }
+        [HttpPost, ValidateAntiForgeryToken]
+        public ActionResult RegisterCustomer(int companyId,int accountId)
+        {
+            return Change(companyId,"customers","AR_ADD",db=>{
+                Require(ReadLedgerAccounts(db,companyId,"CustomerCandidate").Any(a=>a.Id==accountId),"Select an eligible individual customer asset ledger.");
+                db.Database.ExecuteSqlCommand("INSERT dbo.ACC_CustomerLedger(CompanyId,AccountId) VALUES(@company,@account)",Param("@company",companyId),Param("@account",accountId));
+                Audit(db,companyId,"Customer",accountId,"Registered"); return null;
+            });
+        }
+        [HttpPost, ValidateAntiForgeryToken]
+        public ActionResult SaveCustomerProfile(int companyId,int accountId,string phone,string email,decimal creditLimit,int paymentDays)
+        {
+            return Change(companyId,"customers","AR_EDIT",db=>{
+                Require(db.Database.SqlQuery<int>("SELECT AccountId FROM dbo.ACC_CustomerLedger WHERE CompanyId=@company AND AccountId=@account",Param("@company",companyId),Param("@account",accountId)).Any(),"Customer not registered.");
+                Require(creditLimit>=0 && creditLimit<=9999999999999999.999m && decimal.Round(creditLimit,3)==creditLimit && paymentDays>=0 && paymentDays<=3650,"Invalid credit limit or payment terms.");
+                var ph=Text(phone,50,false); var em=Text(email,150,false);
+                if(!string.IsNullOrEmpty(em)) { try { var address=new System.Net.Mail.MailAddress(em); Require(address.Address==em,"Invalid email address."); } catch(FormatException) { Require(false,"Invalid email address."); } }
+                db.Database.ExecuteSqlCommand(@"UPDATE dbo.ACC_CustomerProfile SET Phone=@phone,Email=@email,CreditLimit=@limit,PaymentDays=@days WHERE CompanyId=@company AND AccountId=@account;
+                   IF @@ROWCOUNT=0 INSERT dbo.ACC_CustomerProfile(CompanyId,AccountId,Phone,Email,CreditLimit,PaymentDays) VALUES(@company,@account,@phone,@email,@limit,@days);",
+                   Param("@company",companyId),Param("@account",accountId),Param("@phone",ph),Param("@email",em),Param("@limit",creditLimit),Param("@days",paymentDays));
+                Audit(db,companyId,"Customer",accountId,"Profile saved"); return null;
+            });
+        }
+
+        public sealed class CreditInvoiceRow
+        {
+            public int InvoiceId {get;set;} public int AccountId {get;set;} public int JournalId {get;set;}
+            public DateTime InvoiceDate {get;set;} public DateTime DueDate {get;set;} public decimal OriginalAmount {get;set;} public decimal Outstanding {get;set;}
+            public string Code {get;set;} public string NameEn {get;set;} public string NameAr {get;set;}
+            public string StoreCode {get;set;} public int PosNo {get;set;} public int InvoiceNo {get;set;}
+            public string VoucherNo {get;set;} public bool IsReversed {get;set;}
+        }
+        [HttpGet]
+        public ActionResult CreditInvoices(int? companyId,string from=null,string to=null,int? ledgerAccountId=null,int page=1)
+        { return Index(companyId,"creditinvoices",from:from,to:to,page:page,ledgerAccountId:ledgerAccountId); }
+        public sealed class CustomerOutstandingRow
+        {
+            public int AccountId {get;set;}
+            public string Code {get;set;} public string NameEn {get;set;} public string NameAr {get;set;}
+            public decimal Original {get;set;} public decimal DebitNotes {get;set;} public decimal CreditNotes {get;set;}
+            public decimal Receipts {get;set;} public decimal Outstanding {get;set;} public decimal AllOutstanding {get;set;}
+            public decimal Available {get;set;} public decimal Ledger {get;set;}
+            public decimal Difference {get{return Ledger-AllOutstanding+Available;}}
+        }
+        private static bool OutstandingSchemaReady(POSDBMEntities db)
+        {
+            return db.Database.SqlQuery<int>(@"SELECT CASE WHEN OBJECT_ID(N'dbo.ACC_CreditInvoiceBalance',N'V') IS NOT NULL
+                AND OBJECT_ID(N'dbo.ACC_ActiveReceiptAllocation',N'V') IS NOT NULL AND OBJECT_ID(N'dbo.ACC_ActiveNoteAllocation',N'V') IS NOT NULL THEN 1 ELSE 0 END").Single()==1;
+        }
+        // Current posted position; invoice dates filter a cohort, not a historical balance.
+        private static List<CustomerOutstandingRow> ReadCustomerOutstanding(POSDBMEntities db,int companyId,int? accountId,DateTime from,DateTime to)
+        {
+            return db.Database.SqlQuery<CustomerOutstandingRow>(@"WITH Customers AS (
+                SELECT a.Id AccountId,a.Code,a.NameEn,a.NameAr FROM dbo.ACC_CustomerLedger m
+                JOIN dbo.ACC_Account a ON a.CompanyId=m.CompanyId AND a.Id=m.AccountId
+                WHERE m.CompanyId=@company AND a.IsGroup=0 AND (@account IS NULL OR a.Id=@account)
+            ), Notes AS (
+                SELECT InvoiceId,SUM(CASE WHEN VoucherType='DebitNote' THEN Amount ELSE 0 END) DebitNotes,
+                SUM(CASE WHEN VoucherType='CreditNote' THEN Amount ELSE 0 END) CreditNotes
+                FROM dbo.ACC_ActiveNoteAllocation WHERE CompanyId=@company GROUP BY InvoiceId
+            ), ReceiptByInvoice AS (
+                SELECT InvoiceId,SUM(Amount) Paid FROM dbo.ACC_ActiveReceiptAllocation WHERE CompanyId=@company GROUP BY InvoiceId
+            ), Invoices AS (
+                SELECT c.AccountId,
+                SUM(CASE WHEN c.InvoiceDate BETWEEN @from AND @to THEN c.OriginalAmount ELSE 0 END) Original,
+                SUM(CASE WHEN c.InvoiceDate BETWEEN @from AND @to THEN ISNULL(n.DebitNotes,0) ELSE 0 END) DebitNotes,
+                SUM(CASE WHEN c.InvoiceDate BETWEEN @from AND @to THEN ISNULL(n.CreditNotes,0) ELSE 0 END) CreditNotes,
+                SUM(CASE WHEN c.InvoiceDate BETWEEN @from AND @to THEN ISNULL(r.Paid,0) ELSE 0 END) Receipts,
+                SUM(CASE WHEN c.InvoiceDate BETWEEN @from AND @to THEN b.Outstanding ELSE 0 END) Outstanding,
+                SUM(b.Outstanding) AllOutstanding
+                FROM dbo.ACC_CreditInvoice c JOIN Customers a ON a.AccountId=c.AccountId
+                JOIN dbo.ACC_CreditInvoiceBalance b ON b.CompanyId=c.CompanyId AND b.InvoiceId=c.InvoiceId
+                JOIN dbo.ACC_Journal j ON j.CompanyId=c.CompanyId AND j.Id=c.JournalId
+                LEFT JOIN Notes n ON n.InvoiceId=c.InvoiceId LEFT JOIN ReceiptByInvoice r ON r.InvoiceId=c.InvoiceId
+                WHERE c.CompanyId=@company AND j.IsPosted=1 AND j.ReversesId IS NULL
+                AND NOT EXISTS(SELECT 1 FROM dbo.ACC_Journal z WHERE z.CompanyId=j.CompanyId AND z.ReversesId=j.Id AND z.IsPosted=1)
+                GROUP BY c.AccountId
+            ), ReceiptUse AS (
+                SELECT ReceiptJournalId,SUM(Amount) Used FROM dbo.ACC_ActiveReceiptAllocation WHERE CompanyId=@company GROUP BY ReceiptJournalId
+            ), Advances AS (
+                SELECT l.AccountId,SUM(CONVERT(decimal(28,3),l.Credit)-CONVERT(decimal(28,3),ISNULL(u.Used,0))) Available
+                FROM dbo.ACC_Journal j JOIN dbo.ACC_JournalLine l ON l.CompanyId=j.CompanyId AND l.JournalId=j.Id
+                JOIN Customers a ON a.AccountId=l.AccountId LEFT JOIN ReceiptUse u ON u.ReceiptJournalId=j.Id
+                WHERE j.CompanyId=@company AND j.IsPosted=1 AND j.VoucherType='Receipt' AND j.ReversesId IS NULL AND l.Credit>0
+                AND NOT EXISTS(SELECT 1 FROM dbo.ACC_Journal z WHERE z.CompanyId=j.CompanyId AND z.ReversesId=j.Id AND z.IsPosted=1)
+                AND (SELECT COUNT(*) FROM dbo.ACC_JournalLine z WHERE z.CompanyId=j.CompanyId AND z.JournalId=j.Id AND z.Credit>0)=1
+                GROUP BY l.AccountId
+            ), Ledger AS (
+                SELECT l.AccountId,SUM(l.Debit-l.Credit) Ledger
+                FROM dbo.ACC_JournalLine l JOIN dbo.ACC_Journal j ON j.CompanyId=l.CompanyId AND j.Id=l.JournalId
+                JOIN Customers a ON a.AccountId=l.AccountId WHERE l.CompanyId=@company AND j.IsPosted=1 GROUP BY l.AccountId
+            ) SELECT TOP (10001) a.*,CAST(ISNULL(i.Original,0) AS decimal(28,3)) Original,
+                CAST(ISNULL(i.DebitNotes,0) AS decimal(28,3)) DebitNotes,CAST(ISNULL(i.CreditNotes,0) AS decimal(28,3)) CreditNotes,
+                CAST(ISNULL(i.Receipts,0) AS decimal(28,3)) Receipts,CAST(ISNULL(i.Outstanding,0) AS decimal(28,3)) Outstanding,
+                CAST(ISNULL(i.AllOutstanding,0) AS decimal(28,3)) AllOutstanding,CAST(ISNULL(v.Available,0) AS decimal(28,3)) Available,
+                CAST(ISNULL(l.Ledger,0) AS decimal(28,3)) Ledger
+                FROM Customers a LEFT JOIN Invoices i ON i.AccountId=a.AccountId LEFT JOIN Advances v ON v.AccountId=a.AccountId
+                LEFT JOIN Ledger l ON l.AccountId=a.AccountId ORDER BY a.Code,a.AccountId",
+                Param("@company",companyId),new SqlParameter("@account",SqlDbType.Int){Value=accountId.HasValue?(object)accountId.Value:DBNull.Value},DateParam("@from",from),DateParam("@to",to)).ToList();
+        }
+        [HttpGet]
+        public ActionResult CustomerOutstanding(int? companyId,string from=null,string to=null,int? ledgerAccountId=null,int page=1)
+        { return Index(companyId,"customeroutstanding",from:from,to:to,page:page,ledgerAccountId:ledgerAccountId); }
+        [HttpGet]
+        public ActionResult PrintCustomerOutstanding(int companyId,string from,string to,int? ledgerAccountId=null)
+        {
+            if (!POS.Services.ModuleAccess.Has(HttpContext,POS.Services.PosModule.Accounts)) return new HttpStatusCodeResult(403);
+            if(Store.Length==0) return HttpNotFound();
+            var start=ParseDate(from); var end=ParseDate(to);
+            if(!start.HasValue || !end.HasValue || start.Value>end.Value) return new HttpStatusCodeResult(400);
+            var arabic=Convert.ToString(Session["lang"]).StartsWith("ar",StringComparison.OrdinalIgnoreCase);
+            Func<string,string,string> tr=(en,ar)=>arabic?ar:en;
+            var data=new DataTable();
+            foreach(var column in new[]{"TxnDate","VoucherNo","VoucherType","Narration","Debit","Credit","Balance"}) data.Columns.Add(column,typeof(string));
+            var parameters=new List<ReportParameter>();
+            using(var db=new POSDBMEntities())
+            {
+                var company=FindCompany(db); if(company==null || company.Id!=companyId) return HttpNotFound();
+                if(!POS.Services.ModuleAccess.IsAdministrator(HttpContext)) {
+                    var grants=ReadPermissions(db,companyId);
+                    if(!grants.Contains("AR_STMT_VIEW") || !grants.Contains("AR_STMT_PRINT")) return new HttpStatusCodeResult(403);
+                }
+                if(!OutstandingSchemaReady(db)) return new HttpStatusCodeResult(503,"Install AddNoteAllocationAR7.sql first.");
+                var rows=ReadCustomerOutstanding(db,companyId,ledgerAccountId,start.Value,end.Value);
+                if(ledgerAccountId.HasValue && !rows.Any()) return HttpNotFound();
+                if(rows.Count>10000) return new HttpStatusCodeResult(400,"Select an individual customer (maximum 10,000 customers).");
+                foreach(var r in rows) data.Rows.Add(r.Code,(arabic?r.NameAr:r.NameEn)??"",r.Outstanding.ToString("N3"),
+                    tr("Original: ","الأصلي: ")+r.Original.ToString("N3")+" | "+tr("DN: ","مدين: ")+r.DebitNotes.ToString("N3")+" | "+tr("CN: ","دائن: ")+r.CreditNotes.ToString("N3")+" | "+tr("Receipts: ","المقبوضات: ")+r.Receipts.ToString("N3")+" | "+tr("All invoices: ","كل الفواتير: ")+r.AllOutstanding.ToString("N3"),
+                    r.Available.ToString("N3"),GeneralLedgerBalance(r.Ledger),r.Difference.ToString("N3"));
+                var profile=ReadCompanyProfile(db);
+                parameters.Add(new ReportParameter("Company",(arabic?company.NameAr:company.NameEn)??""));
+                parameters.Add(new ReportParameter("CompanyAddress",profile==null?"":((arabic?profile.AddressAr:profile.AddressEn)??"")));
+                parameters.Add(new ReportParameter("CompanyPhone",profile==null?"":(profile.Phone??"")));
+                parameters.Add(new ReportParameter("Title",tr("Customer Outstanding (KWD)","أرصدة العملاء المستحقة (د.ك)")));
+                parameters.Add(new ReportParameter("Voucher",tr("Invoice dates","تواريخ الفواتير")));
+                parameters.Add(new ReportParameter("Date",start.Value.ToString("dd-MM-yyyy")+" - "+end.Value.ToString("dd-MM-yyyy")));
+                parameters.Add(new ReportParameter("Status",tr("Current posted balances; dates filter invoices only","الأرصدة المرحلة الحالية؛ التواريخ لتصفية الفواتير فقط")));
+                parameters.Add(new ReportParameter("Narration",tr("Filtered outstanding: ","المستحق حسب التصفية: ")+rows.Sum(r=>r.Outstanding).ToString("N3")+" | "+tr("All invoice outstanding: ","مستحق كل الفواتير: ")+rows.Sum(r=>r.AllOutstanding).ToString("N3")));
+                parameters.Add(new ReportParameter("TotalLabel",tr("Totals","الإجماليات")));
+                parameters.Add(new ReportParameter("TotalDebit",rows.Sum(r=>r.Available).ToString("N3")));
+                parameters.Add(new ReportParameter("TotalCredit",GeneralLedgerBalance(rows.Sum(r=>r.Ledger))));
+                parameters.Add(new ReportParameter("Closing",rows.Sum(r=>r.Difference).ToString("N3")));
+                parameters.Add(new ReportParameter("Signatures",tr("Residual = ledger - all invoice outstanding + unallocated receipts; review other postings.","الفرق = الأستاذ - مستحق كل الفواتير + المقبوضات غير المخصصة؛ راجع القيود الأخرى.")));
+                parameters.Add(new ReportParameter("PrintedBy",Actor+" / "+DateTime.Now.ToString("dd-MM-yyyy HH:mm")));
+                string[] labels={tr("Code","الرمز"),tr("Customer","العميل"),tr("Filtered due","المستحق"),tr("Invoice breakdown","تفاصيل الفواتير"),tr("Unallocated","غير مخصص"),tr("Net ledger","صافي الأستاذ"),tr("Residual","الفرق")};
+                for(int i=0;i<labels.Length;i++) parameters.Add(new ReportParameter("Label"+i,labels[i]));
+            }
+            using(var report=new LocalReport()) {
+                report.ReportPath=Server.MapPath("~/Reports/GeneralLedger.rdlc");
+                report.DataSources.Add(new ReportDataSource("JournalLines",data)); report.SetParameters(parameters);
+                Response.Cache.SetNoStore(); Response.AppendHeader("Content-Disposition","inline; filename=CustomerOutstanding.pdf");
+                return File(report.Render("PDF"),"application/pdf");
+            }
+        }
+        public sealed class CustomerAgeingRow
+        {
+            public int AccountId {get;set;} public int InvoiceId {get;set;}
+            public int? InvoiceNo {get;set;} public int? PosNo {get;set;} public string StoreCode {get;set;}
+            public string Code {get;set;} public string NameEn {get;set;} public string NameAr {get;set;}
+            public DateTime InvoiceDate {get;set;} public DateTime DueDate {get;set;}
+            public int Days {get;set;} public decimal Outstanding {get;set;}
+        }
+        public sealed class AgeingSummary
+        {
+            public int AccountId {get;set;} public string Code {get;set;} public string NameEn {get;set;} public string NameAr {get;set;}
+            public decimal Current {get;set;} public decimal Days30 {get;set;} public decimal Days60 {get;set;}
+            public decimal Days90 {get;set;} public decimal Older {get;set;} public decimal Total {get{return Current+Days30+Days60+Days90+Older;}}
+        }
+        public static List<AgeingSummary> SummarizeAgeing(IEnumerable<CustomerAgeingRow> rows)
+        {
+            return rows.GroupBy(r=>new {r.AccountId,r.Code,r.NameEn,r.NameAr}).Select(g=>new AgeingSummary {
+                AccountId=g.Key.AccountId,Code=g.Key.Code,NameEn=g.Key.NameEn,NameAr=g.Key.NameAr,
+                Current=g.Where(r=>r.Days<=0).Sum(r=>r.Outstanding),Days30=g.Where(r=>r.Days>0&&r.Days<=30).Sum(r=>r.Outstanding),
+                Days60=g.Where(r=>r.Days>30&&r.Days<=60).Sum(r=>r.Outstanding),Days90=g.Where(r=>r.Days>60&&r.Days<=90).Sum(r=>r.Outstanding),
+                Older=g.Where(r=>r.Days>90).Sum(r=>r.Outstanding)}).OrderBy(r=>r.Code).ThenBy(r=>r.AccountId).ToList();
+        }
+        private static List<CustomerAgeingRow> ReadCustomerAgeing(POSDBMEntities db,int companyId,int? accountId,DateTime asOf)
+        {
+            return db.Database.SqlQuery<CustomerAgeingRow>(@"WITH ActiveJournal AS (
+                SELECT j.Id,j.VoucherType FROM dbo.ACC_Journal j WHERE j.CompanyId=@company AND j.IsPosted=1 AND j.ReversesId IS NULL AND j.JournalDate<=@asOf
+                AND NOT EXISTS(SELECT 1 FROM dbo.ACC_Journal z WHERE z.CompanyId=j.CompanyId AND z.ReversesId=j.Id AND z.IsPosted=1 AND z.JournalDate<=@asOf)
+            ), Receipts AS (
+                SELECT r.InvoiceId,SUM(r.Amount) Paid FROM dbo.ACC_ReceiptAllocation r JOIN ActiveJournal j ON j.Id=r.ReceiptJournalId AND j.VoucherType='Receipt'
+                WHERE r.CompanyId=@company AND r.AllocationDate<=@asOf GROUP BY r.InvoiceId
+            ), Notes AS (
+                SELECT n.InvoiceId,SUM(CASE WHEN j.VoucherType='DebitNote' THEN n.Amount ELSE -n.Amount END) Adjusted
+                FROM dbo.ACC_NoteAllocation n JOIN ActiveJournal j ON j.Id=n.NoteJournalId AND j.VoucherType IN ('DebitNote','CreditNote')
+                WHERE n.CompanyId=@company AND n.AllocationDate<=@asOf GROUP BY n.InvoiceId
+            ), Balances AS (
+                SELECT c.AccountId,c.InvoiceId,h.Ds_InvoiceNo InvoiceNo,h.Ds_PosNo PosNo,h.Store_No StoreCode,a.Code,a.NameEn,a.NameAr,c.InvoiceDate,c.DueDate,DATEDIFF(day,c.DueDate,@asOf) Days,
+                CONVERT(decimal(28,3),CONVERT(decimal(28,3),c.OriginalAmount)+CONVERT(decimal(28,3),ISNULL(n.Adjusted,0))-CONVERT(decimal(28,3),ISNULL(r.Paid,0))) Outstanding
+                FROM dbo.ACC_CreditInvoice c JOIN ActiveJournal j ON j.Id=c.JournalId
+                JOIN dbo.ACC_CustomerLedger m ON m.CompanyId=c.CompanyId AND m.AccountId=c.AccountId
+                JOIN dbo.ACC_Account a ON a.CompanyId=m.CompanyId AND a.Id=m.AccountId
+                LEFT JOIN dbo.POS_DayMast h ON h.id=c.InvoiceId
+                LEFT JOIN Receipts r ON r.InvoiceId=c.InvoiceId LEFT JOIN Notes n ON n.InvoiceId=c.InvoiceId
+                WHERE c.CompanyId=@company AND a.IsGroup=0 AND c.InvoiceDate<=@asOf AND (@account IS NULL OR c.AccountId=@account)
+            ) SELECT TOP (10001) * FROM Balances WHERE Outstanding<>0 ORDER BY Code,AccountId,DueDate,InvoiceId",
+                Param("@company",companyId),new SqlParameter("@account",SqlDbType.Int){Value=accountId.HasValue?(object)accountId.Value:DBNull.Value},DateParam("@asOf",asOf)).ToList();
+        }
+        [HttpGet]
+        public ActionResult CustomerAgeing(int? companyId,string to=null,int? ledgerAccountId=null,int page=1)
+        { return Index(companyId,"customerageing",to:to,page:page,ledgerAccountId:ledgerAccountId); }
+        [HttpGet]
+        public ActionResult PrintCustomerAgeing(int companyId,string to,int? ledgerAccountId=null)
+        {
+            if (!POS.Services.ModuleAccess.Has(HttpContext,POS.Services.PosModule.Accounts)) return new HttpStatusCodeResult(403);
+            if(Store.Length==0) return HttpNotFound();
+            var end=ParseDate(to);
+            if(!end.HasValue) return new HttpStatusCodeResult(400);
+            var arabic=Convert.ToString(Session["lang"]).StartsWith("ar",StringComparison.OrdinalIgnoreCase);
+            Func<string,string,string> tr=(en,ar)=>arabic?ar:en;
+            var data=new DataTable();
+            foreach(var column in new[]{"TxnDate","VoucherNo","VoucherType","Narration","Debit","Credit","Balance"}) data.Columns.Add(column,typeof(string));
+            var parameters=new List<ReportParameter>();
+            using(var db=new POSDBMEntities())
+            {
+                var company=FindCompany(db); if(company==null || company.Id!=companyId) return HttpNotFound();
+                if(!POS.Services.ModuleAccess.IsAdministrator(HttpContext)) {
+                    var grants=ReadPermissions(db,companyId);
+                    if(!grants.Contains("AR_STMT_VIEW") || !grants.Contains("AR_STMT_PRINT")) return new HttpStatusCodeResult(403);
+                }
+                if(!OutstandingSchemaReady(db)) return new HttpStatusCodeResult(503,"Install AddNoteAllocationAR7.sql first.");
+                var detail=ReadCustomerAgeing(db,companyId,ledgerAccountId,end.Value);
+                if(detail.Count>10000) return new HttpStatusCodeResult(400,"Maximum 10,000 invoices; select a customer.");
+                var rows=SummarizeAgeing(detail);
+                if(ledgerAccountId.HasValue && !ReadLedgerAccounts(db,companyId,"Customer").Any(a=>a.Id==ledgerAccountId.Value)) return HttpNotFound();
+                if(rows.Count>10000) return new HttpStatusCodeResult(400,"Select an individual customer (maximum 10,000 customers).");
+                foreach(var r in rows) data.Rows.Add(r.Code+" - "+(arabic?r.NameAr:r.NameEn),r.Current.ToString("N3"),r.Days30.ToString("N3"),r.Days60.ToString("N3"),r.Days90.ToString("N3"),r.Older.ToString("N3"),r.Total.ToString("N3"));
+                var profile=ReadCompanyProfile(db);
+                parameters.Add(new ReportParameter("Company",(arabic?company.NameAr:company.NameEn)??""));
+                parameters.Add(new ReportParameter("CompanyAddress",profile==null?"":((arabic?profile.AddressAr:profile.AddressEn)??"")));
+                parameters.Add(new ReportParameter("CompanyPhone",profile==null?"":(profile.Phone??"")));
+                parameters.Add(new ReportParameter("Title",tr("Customer Ageing (KWD)","أعمار ديون العملاء (د.ك)")));
+                parameters.Add(new ReportParameter("Voucher",tr("As of date","كما في تاريخ")));
+                parameters.Add(new ReportParameter("Date",end.Value.ToString("dd-MM-yyyy")));
+                parameters.Add(new ReportParameter("Status",tr("Effective accounting dates; not an audit-time snapshot","حسب التواريخ المحاسبية وليس وقت التسجيل")));
+                parameters.Add(new ReportParameter("Narration",tr("Current: ","غير متأخر: ")+rows.Sum(r=>r.Current).ToString("N3")+" | 1-30: "+rows.Sum(r=>r.Days30).ToString("N3")+" | 31-60: "+rows.Sum(r=>r.Days60).ToString("N3")+" | 61-90: "+rows.Sum(r=>r.Days90).ToString("N3")+" | 91+: "+rows.Sum(r=>r.Older).ToString("N3")));
+                parameters.Add(new ReportParameter("TotalLabel",tr("Total outstanding","إجمالي المستحق")));
+                parameters.Add(new ReportParameter("TotalDebit",""));
+                parameters.Add(new ReportParameter("TotalCredit",""));
+                parameters.Add(new ReportParameter("Closing",rows.Sum(r=>r.Total).ToString("N3")));
+                parameters.Add(new ReportParameter("Signatures",tr("Invoice allocations only; excludes unallocated receipts and opening balances. Negative balances require review.","تخصيصات الفواتير فقط؛ لا تشمل الأرصدة الافتتاحية والمقبوضات غير المخصصة. راجع الأرصدة السالبة.")));
+                parameters.Add(new ReportParameter("PrintedBy",Actor+" / "+DateTime.Now.ToString("dd-MM-yyyy HH:mm")));
+                string[] labels={tr("Customer","العميل"),tr("Current","غير متأخر"),"1-30","31-60","61-90","91+",tr("Total","الإجمالي")};
+                for(int i=0;i<labels.Length;i++) parameters.Add(new ReportParameter("Label"+i,labels[i]));
+            }
+            using(var report=new LocalReport()) {
+                report.ReportPath=Server.MapPath("~/Reports/GeneralLedger.rdlc");
+                report.DataSources.Add(new ReportDataSource("JournalLines",data)); report.SetParameters(parameters);
+                Response.Cache.SetNoStore(); Response.AppendHeader("Content-Disposition","inline; filename=CustomerAgeing.pdf");
+                return File(report.Render("PDF"),"application/pdf");
+            }
+        }
+        public sealed class AdvanceReceiptRow
+        {
+            public int Id {get;set;} public int AccountId {get;set;}
+            public DateTime JournalDate {get;set;} public string VoucherNo {get;set;}
+            public string Code {get;set;} public string NameEn {get;set;} public string NameAr {get;set;}
+            public decimal OriginalAmount {get;set;} public decimal Allocated {get;set;}
+            public decimal Available {get;set;} public decimal FilteredTotal {get;set;}
+        }
+        [HttpGet]
+        public ActionResult AdvanceReceipts(int? companyId,string from=null,string to=null,int? ledgerAccountId=null,int page=1)
+        { return Index(companyId,"advancereceipts",from:from,to:to,page:page,ledgerAccountId:ledgerAccountId); }
+        public sealed class AllocationReceiptRow
+        {
+            public int Id {get;set;} public string VoucherNo {get;set;}
+            public DateTime JournalDate {get;set;} public decimal Available {get;set;}
+        }
+        [HttpPost, ValidateAntiForgeryToken]
+        public ActionResult AllocateReceipt(int companyId, int invoiceId, int receiptJournalId, decimal amount, string allocationDate, string requestToken)
+        {
+            return Change(companyId,"creditinvoices","AR_ALLOCATE",db =>
+            {
+                Require(POS.Services.ModuleAccess.IsAdministrator(HttpContext) || ReadPermissions(db,companyId).Contains("RV_VIEW"), "Receipt view permission is required.");
+                Require(db.Database.SqlQuery<int>("SELECT CASE WHEN OBJECT_ID(N'dbo.ACC_CreditInvoiceBalance',N'V') IS NULL THEN 0 ELSE 1 END").Single()==1,"Install AddNoteAllocationAR7.sql first.");
+                Guid token;
+                Require(Guid.TryParse(requestToken,out token) && token!=Guid.Empty,"Invalid allocation request.");
+                Require(amount>0 && amount<=9999999999999999.999m && decimal.Round(amount,3)==amount,"Enter a positive amount with up to three decimals.");
+                var date=ParseDate(allocationDate);
+                Require(date.HasValue && date.Value.Date<=DateTime.Today,"Enter a valid allocation date.");
+                OpenPeriod(db,companyId,date.Value);
+                var invoice=db.Database.SqlQuery<CreditInvoiceRow>(@"SELECT c.InvoiceId,c.AccountId,c.JournalId,c.InvoiceDate,c.DueDate,c.OriginalAmount,
+                    (SELECT b.Outstanding FROM dbo.ACC_CreditInvoiceBalance b WHERE b.CompanyId=c.CompanyId AND b.InvoiceId=c.InvoiceId) AS Outstanding,
+                    a.Code,a.NameEn,a.NameAr,h.Store_No AS StoreCode,ISNULL(h.Ds_PosNo,0) AS PosNo,ISNULL(h.Ds_InvoiceNo,0) AS InvoiceNo,j.VoucherNo,CAST(0 AS bit) AS IsReversed
+                    FROM dbo.ACC_CreditInvoice c JOIN dbo.ACC_Journal j ON j.CompanyId=c.CompanyId AND j.Id=c.JournalId
+                    JOIN dbo.ACC_Account a ON a.CompanyId=c.CompanyId AND a.Id=c.AccountId JOIN dbo.POS_DayMast h ON h.id=c.InvoiceId
+                    WHERE c.CompanyId=@company AND c.InvoiceId=@invoice AND j.IsPosted=1
+                    AND NOT EXISTS(SELECT 1 FROM dbo.ACC_Journal r WHERE r.CompanyId=j.CompanyId AND r.ReversesId=j.Id AND r.IsPosted=1)",Param("@company",companyId),Param("@invoice",invoiceId)).SingleOrDefault();
+                Require(invoice!=null,"Select an active posted credit invoice.");
+                Require(date.Value.Date>=invoice.InvoiceDate.Date && amount<=invoice.Outstanding,"Allocation exceeds invoice outstanding or predates invoice.");
+                var receipt=db.Database.SqlQuery<AllocationReceiptRow>(@"SELECT j.Id,j.VoucherNo,j.JournalDate,l.Credit-ISNULL((SELECT CONVERT(decimal(19,3),SUM(x.Amount)) FROM dbo.ACC_ActiveReceiptAllocation x WHERE x.CompanyId=j.CompanyId AND x.ReceiptJournalId=j.Id),0) AS Available
+                    FROM dbo.ACC_Journal j JOIN dbo.ACC_JournalLine l ON l.CompanyId=j.CompanyId AND l.JournalId=j.Id
+                    WHERE j.CompanyId=@company AND j.Id=@receipt AND l.AccountId=@account AND l.Credit>0 AND j.IsPosted=1 AND j.VoucherType='Receipt' AND j.ReversesId IS NULL
+                    AND NOT EXISTS(SELECT 1 FROM dbo.ACC_Journal r WHERE r.CompanyId=j.CompanyId AND r.ReversesId=j.Id AND r.IsPosted=1)
+                    AND (SELECT COUNT(*) FROM dbo.ACC_JournalLine z WHERE z.CompanyId=j.CompanyId AND z.JournalId=j.Id AND z.Credit>0)=1",Param("@company",companyId),Param("@receipt",receiptJournalId),Param("@account",invoice.AccountId)).SingleOrDefault();
+                Require(receipt!=null && date.Value.Date>=receipt.JournalDate.Date && amount<=receipt.Available,"Receipt must be posted, unreversed, for the same customer and have enough unallocated credit.");
+                db.Database.ExecuteSqlCommand(@"INSERT dbo.ACC_ReceiptAllocation(CompanyId,InvoiceId,ReceiptJournalId,Amount,AllocationDate,RequestToken,CreatedBy) VALUES(@company,@invoice,@receipt,@amount,@date,@token,@actor)",Param("@company",companyId),Param("@invoice",invoiceId),Param("@receipt",receiptJournalId),Param("@amount",amount),Param("@date",date.Value.Date),Param("@token",token),Param("@actor",Text(Actor,128)));
+                Audit(db,companyId,"Journal",receiptJournalId,"Receipt allocated","Invoice ID: "+invoiceId+"; Amount: "+amount.ToString("0.000",CultureInfo.InvariantCulture));
+                return new {companyId,section="creditinvoices",ledgerAccountId=invoice.AccountId,from=invoice.InvoiceDate.ToString("dd-MM-yyyy"),to=DateTime.Today.ToString("dd-MM-yyyy")};
+            });
+        }
+        public sealed class AllocationNoteRow
+        {
+            public int Id {get;set;} public string VoucherNo {get;set;} public string VoucherType {get;set;}
+            public DateTime JournalDate {get;set;} public decimal Available {get;set;}
+        }
+        private static List<AllocationNoteRow> ReadAllocationNotes(POSDBMEntities db,int companyId,int accountId,bool debit,bool credit,int? noteId)
+        {
+            return db.Database.SqlQuery<AllocationNoteRow>(@"SELECT TOP (200) j.Id,j.VoucherNo,j.VoucherType,j.JournalDate,
+                CASE WHEN j.VoucherType='DebitNote' THEN l.Debit ELSE l.Credit END-ISNULL(x.Allocated,0) Available
+                FROM dbo.ACC_Journal j JOIN dbo.ACC_JournalLine l ON l.CompanyId=j.CompanyId AND l.JournalId=j.Id AND l.LineNumber=1
+                JOIN dbo.ACC_CustomerLedger c ON c.CompanyId=l.CompanyId AND c.AccountId=l.AccountId
+                OUTER APPLY(SELECT CONVERT(decimal(28,3),SUM(a.Amount)) Allocated FROM dbo.ACC_ActiveNoteAllocation a WHERE a.CompanyId=j.CompanyId AND a.NoteJournalId=j.Id) x
+                WHERE j.CompanyId=@company AND l.AccountId=@account AND j.IsPosted=1 AND j.ReversesId IS NULL
+                AND (@note IS NULL OR j.Id=@note)
+                AND ((@debit=1 AND j.VoucherType='DebitNote' AND l.Debit>0 AND l.Credit=0) OR (@credit=1 AND j.VoucherType='CreditNote' AND l.Credit>0 AND l.Debit=0))
+                AND NOT EXISTS(SELECT 1 FROM dbo.ACC_Journal r WHERE r.CompanyId=j.CompanyId AND r.ReversesId=j.Id AND r.IsPosted=1)
+                AND NOT EXISTS(SELECT 1 FROM dbo.ACC_JournalLine z JOIN dbo.ACC_CustomerLedger q ON q.CompanyId=z.CompanyId AND q.AccountId=z.AccountId WHERE z.CompanyId=j.CompanyId AND z.JournalId=j.Id AND z.LineNumber<>1)
+                AND CASE WHEN j.VoucherType='DebitNote' THEN l.Debit ELSE l.Credit END>ISNULL(x.Allocated,0)
+                ORDER BY j.JournalDate,j.Id",Param("@company",companyId),Param("@account",accountId),Param("@debit",debit),Param("@credit",credit),new SqlParameter("@note",SqlDbType.Int){Value=noteId.HasValue?(object)noteId.Value:DBNull.Value}).ToList();
+        }
+        [HttpPost, ValidateAntiForgeryToken]
+        public ActionResult AllocateNote(int companyId,int invoiceId,int noteJournalId,decimal amount,string allocationDate,string requestToken)
+        {
+            return Change(companyId,"creditinvoices","AR_NOTE_ALLOCATE",db=>{
+                Require(db.Database.SqlQuery<int>("SELECT CASE WHEN OBJECT_ID('dbo.ACC_CreditInvoiceBalance','V') IS NULL THEN 0 ELSE 1 END").Single()==1,"Install AddNoteAllocationAR7.sql first.");
+                Guid token;
+                Require(Guid.TryParse(requestToken,out token)&&token!=Guid.Empty,"Invalid allocation request.");
+                Require(amount>0 && amount<=9999999999999999.999m && decimal.Round(amount,3)==amount,"Enter a positive amount with up to three decimals.");
+                var date=ParseDate(allocationDate);
+                Require(date.HasValue && date.Value.Date<=DateTime.Today,"Enter a valid allocation date.");
+                OpenPeriod(db,companyId,date.Value);
+                var invoice=db.Database.SqlQuery<CreditInvoiceRow>(@"SELECT c.InvoiceId,c.AccountId,c.JournalId,c.InvoiceDate,c.DueDate,c.OriginalAmount,b.Outstanding,a.Code,a.NameEn,a.NameAr,h.Store_No StoreCode,ISNULL(h.Ds_PosNo,0) PosNo,ISNULL(h.Ds_InvoiceNo,0) InvoiceNo,j.VoucherNo,CAST(0 AS bit) IsReversed
+                    FROM dbo.ACC_CreditInvoice c JOIN dbo.ACC_CreditInvoiceBalance b ON b.CompanyId=c.CompanyId AND b.InvoiceId=c.InvoiceId
+                    JOIN dbo.ACC_Journal j ON j.CompanyId=c.CompanyId AND j.Id=c.JournalId JOIN dbo.ACC_Account a ON a.CompanyId=c.CompanyId AND a.Id=c.AccountId JOIN dbo.POS_DayMast h ON h.id=c.InvoiceId
+                    WHERE c.CompanyId=@company AND c.InvoiceId=@invoice AND j.IsPosted=1 AND NOT EXISTS(SELECT 1 FROM dbo.ACC_Journal r WHERE r.CompanyId=j.CompanyId AND r.ReversesId=j.Id AND r.IsPosted=1)",Param("@company",companyId),Param("@invoice",invoiceId)).SingleOrDefault();
+                Require(invoice!=null && date.Value.Date>=invoice.InvoiceDate.Date,"Select a posted invoice and valid date.");
+                var admin=POS.Services.ModuleAccess.IsAdministrator(HttpContext);
+                var grants=ReadPermissions(db,companyId);
+                var note=ReadAllocationNotes(db,companyId,invoice.AccountId,admin||grants.Contains("DN_VIEW"),admin||grants.Contains("CN_VIEW"),noteJournalId).SingleOrDefault();
+                Require(note!=null && date.Value.Date>=note.JournalDate.Date && amount<=note.Available,"Note is not eligible or amount exceeds available balance.");
+                Require(note.VoucherType!="CreditNote" || amount<=invoice.Outstanding,"Credit note allocation exceeds invoice outstanding.");
+                db.Database.ExecuteSqlCommand(@"INSERT dbo.ACC_NoteAllocation(CompanyId,InvoiceId,NoteJournalId,Amount,AllocationDate,RequestToken,CreatedBy) VALUES(@company,@invoice,@note,@amount,@date,@token,@actor)",Param("@company",companyId),Param("@invoice",invoiceId),Param("@note",noteJournalId),Param("@amount",amount),DateParam("@date",date.Value),Param("@token",token),Param("@actor",Text(Actor,128)));
+                Audit(db,companyId,"Journal",noteJournalId,"Note allocated","Invoice ID: "+invoiceId+"; Amount: "+amount.ToString("0.000",CultureInfo.InvariantCulture));
+                return new {companyId,section="creditinvoices",ledgerAccountId=invoice.AccountId,from=invoice.InvoiceDate.ToString("dd-MM-yyyy"),to=DateTime.Today.ToString("dd-MM-yyyy")};
+            });
+        }
+        private static void ValidateNoteAllocationReversal(POSDBMEntities db,int companyId,int journalId,DateTime date,bool debit)
+        {
+            if(db.Database.SqlQuery<int>("SELECT CASE WHEN OBJECT_ID('dbo.ACC_NoteAllocation','U') IS NULL THEN 0 ELSE 1 END").Single()==0) return;
+            Require(!db.Database.SqlQuery<int>("SELECT TOP (1) 1 FROM dbo.ACC_NoteAllocation WHERE CompanyId=@company AND NoteJournalId=@id AND AllocationDate>@date",Param("@company",companyId),Param("@id",journalId),DateParam("@date",date)).Any(),"Reversal date cannot precede note allocation.");
+            if(debit) Require(!db.Database.SqlQuery<int>(@"SELECT TOP (1) 1 FROM dbo.ACC_ActiveNoteAllocation a JOIN dbo.ACC_CreditInvoiceBalance b ON b.CompanyId=a.CompanyId AND b.InvoiceId=a.InvoiceId WHERE a.CompanyId=@company AND a.NoteJournalId=@id GROUP BY a.InvoiceId,b.Outstanding HAVING SUM(a.Amount)>b.Outstanding",Param("@company",companyId),Param("@id",journalId)).Any(),"Reverse dependent receipt or credit note settlements before reversing this debit note.");
+        }
+        public sealed class CustomerOpeningRow
+        {
+            public int JournalId { get; set; }
+            public int AccountId { get; set; }
+            public string Code { get; set; }
+            public string NameEn { get; set; }
+            public string NameAr { get; set; }
+            public string VoucherNo { get; set; }
+            public DateTime JournalDate { get; set; }
+            public decimal Debit { get; set; }
+            public decimal Credit { get; set; }
+            public bool IsPosted { get; set; }
+            public bool IsReversed { get; set; }
+        }
+
+        // Initial migration only: no existing journal activity (including drafts) on the customer ledger.
+        private const string OpeningCustomerPredicate = @"a.AccountType='Asset' AND a.IsActive=1 AND a.IsGroup=0
+            AND a.CashBankType='None' AND a.IsControl=0
+            AND EXISTS(SELECT 1 FROM dbo.ACC_CustomerLedger m WHERE m.CompanyId=a.CompanyId AND m.AccountId=a.Id)
+            AND NOT EXISTS(SELECT 1 FROM dbo.ACC_SupplierAccount m WHERE m.CompanyId=a.CompanyId AND m.AccountId=a.Id)
+            AND NOT EXISTS(SELECT 1 FROM dbo.ACC_JournalLine l WHERE l.CompanyId=a.CompanyId AND l.AccountId=a.Id)";
+        private const string OpeningOffsetPredicate = @"a.AccountType='Equity' AND a.IsActive=1 AND a.IsGroup=0
+            AND a.CashBankType='None' AND a.IsControl=0
+            AND NOT EXISTS(SELECT 1 FROM dbo.ACC_CustomerLedger m WHERE m.CompanyId=a.CompanyId AND m.AccountId=a.Id)
+            AND NOT EXISTS(SELECT 1 FROM dbo.ACC_SupplierAccount m WHERE m.CompanyId=a.CompanyId AND m.AccountId=a.Id)";
+
+        private static List<LedgerAccount> ReadOpeningAccounts(POSDBMEntities db,int companyId,bool customer)
+        {
+            return db.Database.SqlQuery<LedgerAccount>(@"SELECT a.Id,a.Code,a.NameEn,a.NameAr,a.AccountType,a.ParentId,a.IsGroup,a.IsActive,
+                CAST(0 AS decimal(19,3)) AS Opening,CAST(0 AS decimal(19,3)) AS Debit,CAST(0 AS decimal(19,3)) AS Credit
+                FROM dbo.ACC_Account a WHERE a.CompanyId=@company AND " + (customer ? OpeningCustomerPredicate : OpeningOffsetPredicate)
+                + " ORDER BY a.Code,a.Id",Param("@company",companyId)).ToList();
+        }
+        private static List<CustomerOpeningRow> ReadCustomerOpenings(POSDBMEntities db,int companyId,int page)
+        {
+            return db.Database.SqlQuery<CustomerOpeningRow>(@"SELECT j.Id AS JournalId,a.Id AS AccountId,a.Code,a.NameEn,a.NameAr,
+                COALESCE(j.VoucherNo,'#'+CONVERT(varchar(20),j.Id)) AS VoucherNo,j.JournalDate,l.Debit,l.Credit,j.IsPosted,
+                CAST(CASE WHEN EXISTS(SELECT 1 FROM dbo.ACC_Journal r WHERE r.CompanyId=j.CompanyId AND r.ReversesId=j.Id AND r.IsPosted=1) THEN 1 ELSE 0 END AS bit) AS IsReversed
+                FROM dbo.ACC_Journal j JOIN dbo.ACC_JournalLine l ON l.CompanyId=j.CompanyId AND l.JournalId=j.Id
+                JOIN dbo.ACC_CustomerLedger m ON m.CompanyId=l.CompanyId AND m.AccountId=l.AccountId
+                JOIN dbo.ACC_Account a ON a.CompanyId=m.CompanyId AND a.Id=m.AccountId
+                WHERE j.CompanyId=@company AND j.VoucherType='Opening'
+                ORDER BY j.Id DESC,l.LineNumber OFFSET @offset ROWS FETCH NEXT 26 ROWS ONLY",
+                Param("@company",companyId),Param("@offset",(page-1)*25)).ToList();
+        }
+        [HttpGet]
+        public ActionResult CustomerOpeningBalance(int? companyId,int page=1)
+        { return Index(companyId,"customeropening",page:page); }
+
+        [HttpPost, ValidateAntiForgeryToken]
+        public ActionResult PostCustomerOpening(int companyId,int accountId,int offsetAccountId,string openingDate,string balanceSide,string amount,string narration,bool printAfterSave=false)
+        {
+            return Change(companyId,"customeropening","AR_OPEN_POST",db=>{
+                var date=ParseDate(openingDate);
+                decimal value;
+                Require(date.HasValue && date.Value.Date<=DateTime.Today,"Enter a valid opening date on or before today.");
+                Require(decimal.TryParse(amount,NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out value) && value>0 && value<=9999999999999999.999m && decimal.Round(value,3)==value,"Enter a positive opening amount with up to three decimals.");
+                Require(balanceSide=="Debit" || balanceSide=="Credit","Select Debit or Credit balance.");
+                Require(accountId!=offsetAccountId && db.Database.SqlQuery<int>("SELECT COUNT(*) FROM dbo.ACC_Account a WITH (UPDLOCK,HOLDLOCK) WHERE a.CompanyId=@company AND a.Id=@account AND " + OpeningCustomerPredicate,
+                    Param("@company",companyId),Param("@account",accountId)).Single()==1,"Select a registered active customer with no existing accounting activity.");
+                Require(db.Database.SqlQuery<int>("SELECT COUNT(*) FROM dbo.ACC_Account a WITH (UPDLOCK,HOLDLOCK) WHERE a.CompanyId=@company AND a.Id=@account AND " + OpeningOffsetPredicate,
+                    Param("@company",companyId),Param("@account",offsetAccountId)).Single()==1,"Select a valid opening balance equity ledger.");
+                var period=OpenPeriod(db,companyId,date.Value);
+                var lines=new List<AccountingJournalLine>{
+                    new AccountingJournalLine{AccountId=accountId,Debit=balanceSide=="Debit"?value:0,Credit=balanceSide=="Credit"?value:0},
+                    new AccountingJournalLine{AccountId=offsetAccountId,Debit=balanceSide=="Credit"?value:0,Credit=balanceSide=="Debit"?value:0}
+                };
+                Require(lines.All(ValidLine),"Enter valid opening balance lines.");
+                var id=InsertJournal(db,companyId,period,date.Value,"Opening",Text(narration,500),null);
+                WriteJournalLines(db,companyId,id,lines);
+                MarkPosted(db,companyId,id,false);
+                Audit(db,companyId,"Journal",id,"Opening posted","Customer ledger: "+accountId+"; Offset: "+offsetAccountId+"; "+balanceSide+" "+value.ToString("0.000",CultureInfo.InvariantCulture));
+                return new {companyId,section="customeropening",journalId=id};
+            },printAfterSave);
+        }
+
+        private ActionResult PrintLedgerBook(int companyId, int ledgerAccountId, string from, string to, string section)
+        {
+            var prefix=section=="cashbook"?"CB":section=="bankbook"?"BB":section=="customerstatement"?"AR_STMT":"GL";
+            var reportName=section=="cashbook"?"CashBook":section=="bankbook"?"BankBook":section=="customerstatement"?"CustomerStatement":"GeneralLedger";
             if (!POS.Services.ModuleAccess.Has(HttpContext,POS.Services.PosModule.Accounts)) return new HttpStatusCodeResult(403);
             if (Store.Length==0) return HttpNotFound();
             var start=ParseDate(from); var end=ParseDate(to);
@@ -417,9 +1007,9 @@ namespace POS.Controllers
                 if(company==null || company.Id!=companyId) return HttpNotFound();
                 if(!POS.Services.ModuleAccess.IsAdministrator(HttpContext)) {
                     var grants=ReadPermissions(db,companyId);
-                    if(!grants.Contains("GL_VIEW") || !grants.Contains("GL_PRINT")) return new HttpStatusCodeResult(403);
+                    if(!grants.Contains(prefix+"_VIEW") || !grants.Contains(prefix+"_PRINT")) return new HttpStatusCodeResult(403);
                 }
-                var account=ReadLedgerAccounts(db,companyId).SingleOrDefault(a=>a.Id==ledgerAccountId);
+                var account=ReadLedgerAccounts(db,companyId,BookAccountType(section)).SingleOrDefault(a=>a.Id==ledgerAccountId);
                 if(account==null) return HttpNotFound();
                 var ledger=ReadGeneralLedger(db,companyId,ledgerAccountId,start.Value,end.Value);
                 if(ledger.TooLarge) return new HttpStatusCodeResult(400,"Select a shorter date range (maximum 10,000 entries).");
@@ -428,7 +1018,7 @@ namespace POS.Controllers
                 parameters.Add(new ReportParameter("Company",(arabic?company.NameAr:company.NameEn)??""));
                 parameters.Add(new ReportParameter("CompanyAddress",profile==null?"":((arabic?profile.AddressAr:profile.AddressEn)??"")));
                 parameters.Add(new ReportParameter("CompanyPhone",profile==null?"":(profile.Phone??"")));
-                parameters.Add(new ReportParameter("Title",tr("General Ledger (KWD)","دفتر الأستاذ العام (د.ك)")));
+                parameters.Add(new ReportParameter("Title",section=="cashbook"?tr("Cash Book (KWD)","دفتر الصندوق (د.ك)"):section=="bankbook"?tr("Bank Book (KWD)","دفتر البنك (د.ك)"):section=="customerstatement"?tr("Customer Statement (KWD)","كشف حساب العميل (د.ك)"):tr("General Ledger (KWD)","دفتر الأستاذ العام (د.ك)")));
                 parameters.Add(new ReportParameter("Voucher",account.Code+" - "+(arabic?account.NameAr:account.NameEn)));
                 parameters.Add(new ReportParameter("Date",start.Value.ToString("dd-MM-yyyy")+" - "+end.Value.ToString("dd-MM-yyyy")));
                 parameters.Add(new ReportParameter("Status",tr("Posted transactions only","القيود المرحلة فقط")));
@@ -439,14 +1029,14 @@ namespace POS.Controllers
                 parameters.Add(new ReportParameter("Closing",GeneralLedgerBalance(ledger.Closing)));
                 parameters.Add(new ReportParameter("Signatures",tr("Closing balance: ","الرصيد الختامي: ")+GeneralLedgerBalance(ledger.Closing)));
                 parameters.Add(new ReportParameter("PrintedBy",Actor+" / "+DateTime.Now.ToString("dd-MM-yyyy HH:mm")));
-                string[] labels={tr("Date","التاريخ"),tr("Voucher No.","رقم السند"),tr("Type","النوع"),tr("Narration","البيان"),tr("Debit","مدين"),tr("Credit","دائن"),tr("Balance","الرصيد")};
+                string[] labels={tr("Date","التاريخ"),tr("Voucher No.","رقم السند"),tr("Type","النوع"),tr("Narration","البيان"),(section=="ledger"||section=="customerstatement")?tr("Debit","مدين"):tr("Inflow","وارد"),(section=="ledger"||section=="customerstatement")?tr("Credit","دائن"):tr("Outflow","صادر"),tr("Balance","الرصيد")};
                 for(int i=0;i<labels.Length;i++) parameters.Add(new ReportParameter("Label"+i,labels[i]));
             }
             using(var report=new LocalReport()) {
                 report.ReportPath=Server.MapPath("~/Reports/GeneralLedger.rdlc");
                 report.DataSources.Add(new ReportDataSource("JournalLines",data)); report.SetParameters(parameters);
                 Response.Cache.SetNoStore();
-                Response.AppendHeader("Content-Disposition","inline; filename=GeneralLedger-"+ledgerAccountId+".pdf");
+                Response.AppendHeader("Content-Disposition","inline; filename="+reportName+"-"+ledgerAccountId+".pdf");
                 return File(report.Render("PDF"),"application/pdf");
             }
         }
@@ -1075,6 +1665,9 @@ namespace POS.Controllers
                     Param("@company", companyId), Param("@id", journalId)).SingleOrDefault();
                 Require(source != null && reversalDateValue.HasValue && reversalDateValue.Value.Date >= source.JournalDate,
                     "Choose an unreversed posted voucher and a reversal date on or after its voucher date.");
+                if(source.VoucherType=="Sales" && db.Database.SqlQuery<int>("SELECT CASE WHEN OBJECT_ID(N'dbo.ACC_CreditInvoice',N'U') IS NULL THEN 0 ELSE 1 END").Single()==1)
+                    Require(!db.Database.SqlQuery<int>("SELECT InvoiceId FROM dbo.ACC_CreditInvoice WHERE CompanyId=@company AND JournalId=@journal",Param("@company",companyId),Param("@journal",journalId)).Any(),
+                        "Credit sales must be reversed through the receivables return workflow, not through Journal Voucher.");
                 Require(source.VoucherType != "StockTransfer" && !InventorySourceVoucherTypes.Contains(source.VoucherType),
                     "Use the original inventory document to reverse its stock and accounting entries together.");
                 var period = OpenPeriod(db, companyId, reversalDateValue.Value);
@@ -1178,6 +1771,8 @@ namespace POS.Controllers
                     Param("@company", companyId), Param("@id", journalId)).SingleOrDefault();
                 Require(source != null && reversalDateValue.HasValue && reversalDateValue.Value.Date >= source.JournalDate,
                     "Choose an unreversed posted voucher and a reversal date on or after its voucher date.");
+                if(db.Database.SqlQuery<int>("SELECT CASE WHEN OBJECT_ID(N'dbo.ACC_ReceiptAllocation',N'U') IS NULL THEN 0 ELSE 1 END").Single()==1)
+                    Require(!db.Database.SqlQuery<int>("SELECT TOP (1) 1 FROM dbo.ACC_ReceiptAllocation WHERE CompanyId=@company AND ReceiptJournalId=@id AND AllocationDate>@date",Param("@company",companyId),Param("@id",journalId),Param("@date",reversalDateValue.Value.Date)).Any(),"Reversal date cannot precede an invoice allocation.");
                 var period = OpenPeriod(db, companyId, reversalDateValue.Value);
                 var id = InsertJournal(db, companyId, period, reversalDateValue.Value, "Reversal", "Reversal of voucher " + journalId, journalId);
                 db.Database.ExecuteSqlCommand(
@@ -1511,6 +2106,7 @@ namespace POS.Controllers
                     Param("@company", companyId), Param("@id", journalId)).SingleOrDefault();
                 Require(source != null && reversalDateValue.HasValue && reversalDateValue.Value.Date >= source.JournalDate,
                     "Choose an unreversed posted voucher and a reversal date on or after its voucher date.");
+                ValidateNoteAllocationReversal(db,companyId,journalId,reversalDateValue.Value,true);
                 var period = OpenPeriod(db, companyId, reversalDateValue.Value);
                 var id = InsertJournal(db, companyId, period, reversalDateValue.Value, "Reversal", "Reversal of voucher " + journalId, journalId);
                 db.Database.ExecuteSqlCommand(
@@ -1620,6 +2216,7 @@ namespace POS.Controllers
                     Param("@company", companyId), Param("@id", journalId)).SingleOrDefault();
                 Require(source != null && reversalDateValue.HasValue && reversalDateValue.Value.Date >= source.JournalDate,
                     "Choose an unreversed posted voucher and a reversal date on or after its voucher date.");
+                ValidateNoteAllocationReversal(db,companyId,journalId,reversalDateValue.Value,false);
                 var period = OpenPeriod(db, companyId, reversalDateValue.Value);
                 var id = InsertJournal(db, companyId, period, reversalDateValue.Value, "Reversal", "Reversal of voucher " + journalId, journalId);
                 db.Database.ExecuteSqlCommand(
@@ -1702,12 +2299,19 @@ namespace POS.Controllers
                     if (!POS.Services.ModuleAccess.IsAdministrator(HttpContext))
                     {
                         var grants = ReadPermissions(db, companyId);
+                        if (section == "customeropening" && printAfterSave && !grants.Contains("JV_VIEW")) return new HttpStatusCodeResult(403);
                         if (permission == "ADMIN_ONLY" || !grants.Contains(permission) || !grants.Contains(ViewPermission(section)) || (printAfterSave && !grants.Contains(section == "creditnotes" ? "CN_PRINT" : section == "debitnotes" ? "DN_PRINT" : section == "contras" ? "CV_PRINT" : section == "payments" ? "PV_PRINT" : section == "receipts" ? "RV_PRINT" : "JV_PRINT")))
                             return new HttpStatusCodeResult(403);
                     }
                     var route = change(db);
                     tx.Commit();
                     TempData["AccountingSuccess"] = "Saved.";
+                    if (section == "customeropening" && printAfterSave)
+                    {
+                        var values = new RouteValueDictionary(route);
+                        values.Remove("section");
+                        return RedirectToAction("PrintJournal",values);
+                    }
                     if (section == "journals" || section == "receipts" || section == "payments" || section == "contras" || section == "debitnotes" || section == "creditnotes")
                     {
                         var values = new RouteValueDictionary(route ?? new { companyId });
@@ -1821,6 +2425,11 @@ namespace POS.Controllers
                 case "debitnotes": return "DN_VIEW";
                 case "contras": return "CV_VIEW";
                 case "ledger": return "GL_VIEW";
+                case "cashbook": return "CB_VIEW";
+                case "bankbook": return "BB_VIEW";
+                case "customers": return "AR_VIEW";
+                case "customerstatement": case "creditinvoices": case "advancereceipts": case "customeroutstanding": case "customerageing": return "AR_STMT_VIEW";
+                case "customeropening": return "AR_OPEN_VIEW";
                 case "trial": return "TB_VIEW";
                 case "audit": return "AUDIT_VIEW";
                 default: return "ADMIN_ONLY";

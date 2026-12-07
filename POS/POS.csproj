@@ -217,6 +217,7 @@
     <Compile Include="App_Start\FilterConfig.cs" />
     <Compile Include="Services\ModuleAccess.cs" />
     <Compile Include="Services\StorePackingSql.cs" />
+    <Compile Include="Services\BulkItemWorkbook.cs" />
     <Compile Include="App_Start\IdentityConfig.cs" />
     <Compile Include="App_Start\RouteConfig.cs" />
     <Compile Include="App_Start\Startup.Auth.cs" />
@@ -265,7 +266,9 @@
     <Compile Include="Controllers\InventoryModuleController.cs" />
     <Compile Include="Controllers\InventoryModuleController.DamageVoucher.cs" />
     <Compile Include="Controllers\ItemCreationController.cs" />
+    <Compile Include="Controllers\ItemCreationController.Bulk.cs" />
     <Compile Include="Controllers\StoreItemPricesController.cs" />
+    <Compile Include="Controllers\PriceCheckerController.cs" />
     <Compile Include="Models\StoreItemPricesPage.cs" />
     <Compile Include="Controllers\ManageController.cs" />
     <Compile Include="Controllers\POSManageController.cs" />
@@ -1281,7 +1284,9 @@
     <Content Include="Views\Group\Index.cshtml" />
     <Content Include="Views\Group\_GroupPartial.cshtml" />
     <Content Include="Views\ItemCreation\Index.cshtml" />
+    <Content Include="Views\ItemCreation\Bulk.cshtml" />
     <Content Include="Views\StoreItemPrices\Index.cshtml" />
+    <Content Include="Views\PriceChecker\Index.cshtml" />
     <Content Include="Views\ItemCreation\_ItemListPartial.cshtml" />
     <Content Include="Views\User\Index.cshtml" />
     <Content Include="Views\UserRoles\Index.cshtml" />
@@ -1334,6 +1339,12 @@
     <Content Include="Views\Accounts\_DebitNotes.cshtml" />
     <Content Include="Views\Accounts\_CreditNotes.cshtml" />
     <Content Include="Views\Accounts\_GeneralLedger.cshtml" />
+    <Content Include="Views\Accounts\_CashBankBook.cshtml" />
+    <Content Include="Views\Accounts\_Customers.cshtml" />
+    <Content Include="Views\Accounts\_CustomerOpening.cshtml" />
+    <Content Include="Views\Accounts\_CreditInvoices.cshtml" />
+    <Content Include="Database\AddCreditSalesAR4.sql" />
+    <Content Include="Views\Accounts\_CustomerStatement.cshtml" />
   </ItemGroup>
   <ItemGroup>
     <Folder Include="TempFiles\" />
@@ -1596,6 +1607,9 @@
     <Content Include="Database\CorrectDebitNoteVoucher.sql" />
     <Content Include="Database\AddCreditNoteVoucher.sql" />
     <Content Include="Database\AddGeneralLedger.sql" />
+    <Content Include="Database\AddCashBankBook.sql" />
+    <Content Include="Database\AddAccountsReceivableFoundation.sql" />
+    <Content Include="Database\AddCustomerOpeningBalance.sql" />
     <Content Include="Database\AddSalesAccountingPosting.sql" />
     <Content Include="Database\AddInventoryPostingAccounts.sql" />
     <Content Include="Database\AddTransferAccountingPosting.sql" />
