@@ -28,7 +28,7 @@ namespace POS.Controllers
 
         [HttpGet]
         public ActionResult Index(int? companyId, string section = null, int? journalId = null,
-            string from = null, string to = null, int page = 1, int? editAccountId = null, int? editYearId = null, int? roleId = null, bool editJournal = false, string voucherSearch = null, string voucherFilter = null, int? ledgerAccountId = null)
+            string from = null, string to = null, int page = 1, int? editAccountId = null, int? editYearId = null, int? roleId = null, bool editJournal = false, string voucherSearch = null, string voucherFilter = null, int? ledgerAccountId = null, string customerSearch = null)
         {
             if (!POS.Services.ModuleAccess.Has(HttpContext, POS.Services.PosModule.Accounts)) return new HttpStatusCodeResult(403);
             var defaultSection = string.IsNullOrEmpty(section);
@@ -81,6 +81,8 @@ namespace POS.Controllers
                     if ((section == "permissions" || section == "settings" || section == "salesposting" || section == "inventoryposting") &&
                         !model.IsAdministrator) return new HttpStatusCodeResult(403);
                     if (!model.Can(ViewPermission(section))) return new HttpStatusCodeResult(403);
+                    if (section=="customerstatement" || section=="customeroutstanding" || section=="advancereceipts" || section=="customeropening" || section=="creditinvoices" || section=="customerageing")
+                        ViewData["UnlinkedCustomerCount"]=db.Database.SqlQuery<int>("SELECT COUNT(*) FROM dbo.ACC_CustomerLedger WHERE CompanyId=@company AND CustomerId IS NULL",Param("@company",model.Company.Id)).Single();
                     if (section == "chart" && editAccountId.HasValue)
                     {
                         if (!model.Can("COA_EDIT")) return new HttpStatusCodeResult(403);
@@ -126,6 +128,7 @@ namespace POS.Controllers
                             JOIN dbo.ACC_Account a ON a.CompanyId=m.CompanyId AND a.Id=m.AccountId
                             OUTER APPLY (SELECT CONVERT(decimal(19,3),SUM(z.Amount)) AS Allocated FROM dbo.ACC_ActiveReceiptAllocation z WHERE z.CompanyId=j.CompanyId AND z.ReceiptJournalId=j.Id) x
                             WHERE j.CompanyId=@company AND j.IsPosted=1 AND j.VoucherType='Receipt' AND j.ReversesId IS NULL
+                            AND (m.CustomerId IS NOT NULL OR EXISTS(SELECT 1 FROM dbo.ACC_CreditInvoice ci WHERE ci.CompanyId=m.CompanyId AND ci.AccountId=m.AccountId))
                             AND j.JournalDate BETWEEN @from AND @to AND (@account IS NULL OR l.AccountId=@account)
                             AND l.Credit>0 AND l.Credit>COALESCE(x.Allocated,0)
                             AND NOT EXISTS(SELECT 1 FROM dbo.ACC_Journal r WHERE r.CompanyId=j.CompanyId AND r.ReversesId=j.Id AND r.IsPosted=1)
@@ -172,8 +175,12 @@ namespace POS.Controllers
                     }
                     if (section == "customers")
                     {
-                        model.Accounts = ReadLedgerAccounts(db, model.Company.Id, "CustomerCandidate");
-                        ViewData["Customers"] = ReadCustomerProfiles(db, model.Company.Id, model.Page);
+                        ViewData["LegacyCustomers"] = db.Database.SqlQuery<string>(@"SELECT a.Code+N' - '+a.NameEn FROM dbo.ACC_CustomerLedger m JOIN dbo.ACC_Account a ON a.CompanyId=m.CompanyId AND a.Id=m.AccountId WHERE m.CompanyId=@company AND m.CustomerId IS NULL ORDER BY a.Code",Param("@company",model.Company.Id)).ToList();
+                        customerSearch=(customerSearch??"").Trim();
+                        if(customerSearch.Length>100) return new HttpStatusCodeResult(400);
+                        ViewData["CustomerSearch"]=customerSearch;
+                        ViewData["Customers"] = ReadCustomerProfiles(db, model.Company.Id, model.Page, customerSearch);
+                        if(model.IsAdministrator) ViewData["LegacyCustomerCandidates"]=ReadLegacyCustomerCandidates(db,model.Company.Id);
                     }
                     if (section == "ledger" || section == "cashbook" || section == "bankbook" || section == "customerstatement")
                     {
@@ -438,10 +445,8 @@ namespace POS.Controllers
                 CAST(0 AS decimal(19,3)) AS Opening,CAST(0 AS decimal(19,3)) AS Debit,CAST(0 AS decimal(19,3)) AS Credit
                 FROM dbo.ACC_Account WHERE CompanyId=@company AND IsGroup=0
                 AND (@bookType='' OR (AccountType='Asset' AND CashBankType=@bookType)
-                  OR (@bookType='Customer' AND EXISTS (SELECT 1 FROM dbo.ACC_CustomerLedger m WHERE m.CompanyId=ACC_Account.CompanyId AND m.AccountId=ACC_Account.Id))
-                  OR (@bookType='CustomerCandidate' AND AccountType='Asset' AND CashBankType='None' AND IsControl=0 AND IsActive=1
-                    AND NOT EXISTS(SELECT 1 FROM dbo.ACC_SupplierAccount m WHERE m.CompanyId=ACC_Account.CompanyId AND m.AccountId=ACC_Account.Id)
-                    AND NOT EXISTS(SELECT 1 FROM dbo.ACC_CustomerLedger m WHERE m.CompanyId=ACC_Account.CompanyId AND m.AccountId=ACC_Account.Id)))
+                  OR (@bookType='Customer' AND EXISTS (SELECT 1 FROM dbo.ACC_CustomerLedger m WHERE m.CompanyId=ACC_Account.CompanyId AND m.AccountId=ACC_Account.Id AND (m.CustomerId IS NOT NULL OR EXISTS(SELECT 1 FROM dbo.ACC_CreditInvoice ci WHERE ci.CompanyId=m.CompanyId AND ci.AccountId=m.AccountId))))
+)
                 ORDER BY Code,Id",Param("@company",companyId),Param("@bookType",bookType)).ToList();
         }
 
@@ -530,6 +535,9 @@ namespace POS.Controllers
         public sealed class CustomerProfileRow
         {
             public int AccountId { get; set; }
+            public int CustomerNo { get; set; }
+            public string CivilId { get; set; }
+            public string Address { get; set; }
             public string Code { get; set; }
             public string NameEn { get; set; }
             public string NameAr { get; set; }
@@ -539,44 +547,161 @@ namespace POS.Controllers
             public decimal CreditLimit { get; set; }
             public int PaymentDays { get; set; }
         }
-        private static List<CustomerProfileRow> ReadCustomerProfiles(POSDBMEntities db,int companyId,int page)
+        private static List<CustomerProfileRow> ReadCustomerProfiles(POSDBMEntities db,int companyId,int page,string search)
         {
-            return db.Database.SqlQuery<CustomerProfileRow>(@"SELECT a.Id AS AccountId,a.Code,a.NameEn,a.NameAr,a.IsActive,
-                COALESCE(p.Phone,N'') AS Phone,COALESCE(p.Email,N'') AS Email,
+            return db.Database.SqlQuery<CustomerProfileRow>(@"SELECT a.Id AS AccountId,h.Custno AS CustomerNo,a.Code,h.CustomerName AS NameEn,a.NameAr,a.IsActive,
+                h.CivilId,h.Address,COALESCE(h.MobileNo,N'') AS Phone,COALESCE(p.Email,N'') AS Email,
                 COALESCE(p.CreditLimit,0) AS CreditLimit,COALESCE(p.PaymentDays,0) AS PaymentDays
                 FROM dbo.ACC_CustomerLedger m JOIN dbo.ACC_Account a ON a.CompanyId=m.CompanyId AND a.Id=m.AccountId
-                LEFT JOIN dbo.ACC_CustomerProfile p ON p.CompanyId=m.CompanyId AND p.AccountId=m.AccountId
-                WHERE m.CompanyId=@company ORDER BY a.Code,a.Id OFFSET @offset ROWS FETCH NEXT 26 ROWS ONLY",
-                Param("@company",companyId),Param("@offset",(page-1)*25)).ToList();
+                JOIN dbo.POS_ShareHolder h ON h.id=m.CustomerId
+                JOIN dbo.ACC_CustomerProfile p ON p.CompanyId=m.CompanyId AND p.AccountId=m.AccountId
+                WHERE m.CompanyId=@company AND (@search=N'' OR CHARINDEX(@search,CONVERT(nvarchar(20),h.Custno))>0 OR CHARINDEX(@search,h.CustomerName)>0 OR CHARINDEX(@search,h.MobileNo)>0)
+                ORDER BY h.Custno,a.Id OFFSET @offset ROWS FETCH NEXT 26 ROWS ONLY",
+                Param("@company",companyId),Param("@search",search),Param("@offset",(page-1)*25)).ToList();
         }
         [HttpGet]
-        public ActionResult CustomerMaster(int? companyId,int page=1) { return Index(companyId,"customers",page:page); }
+        public ActionResult CustomerMaster(int? companyId,int page=1,string customerSearch=null) { return Index(companyId,"customers",page:page,customerSearch:customerSearch); }
+        public sealed class ExistingPosCustomerRow
+        {
+            public int CustomerId { get; set; }
+            public string Name { get; set; }
+            public string Phone { get; set; }
+            public string CivilId { get; set; }
+            public string Address { get; set; }
+            public int? LinkedCompanyId { get; set; }
+        }
+
+        [HttpPost, ValidateAntiForgeryToken]
+        public ActionResult LookupExistingPosCustomer(int companyId, int customerNo)
+        {
+            if (!POS.Services.ModuleAccess.Has(HttpContext, POS.Services.PosModule.Accounts)) return new HttpStatusCodeResult(403);
+            if (Store.Length == 0 || customerNo <= 0) return new HttpStatusCodeResult(400);
+            using (var db = new POSDBMEntities())
+            {
+                var company = FindCompany(db);
+                if (company == null || company.Id != companyId) return HttpNotFound();
+                if (!POS.Services.ModuleAccess.IsAdministrator(HttpContext))
+                {
+                    var grants = ReadPermissions(db, companyId);
+                    if (!grants.Contains("AR_VIEW") || !grants.Contains("AR_ADD")) return new HttpStatusCodeResult(403);
+                }
+                var rows = db.Database.SqlQuery<ExistingPosCustomerRow>(@"SELECT TOP (2) h.id CustomerId,
+                    h.CustomerName Name,h.MobileNo Phone,h.CivilId,h.Address,m.CompanyId LinkedCompanyId
+                    FROM dbo.POS_ShareHolder h LEFT JOIN dbo.ACC_CustomerLedger m ON m.CustomerId=h.id
+                    WHERE h.Custno=@no ORDER BY h.id", Param("@no",customerNo)).ToList();
+                if (rows.Count == 0) return Json(new { status = "notfound" });
+                if (rows.Count != 1) return Json(new { status = "duplicate" });
+                var row = rows[0];
+                if (row.LinkedCompanyId.HasValue) return Json(new { status = "linked" });
+                return Json(new { status = "ok", name = row.Name ?? "", phone = row.Phone ?? "", civilId = row.CivilId ?? "", address = row.Address ?? "" });
+            }
+        }
+
         [HttpGet]
         public ActionResult CustomerStatement(int? companyId,int? ledgerAccountId=null,string from=null,string to=null)
         { return Index(companyId,"customerstatement",from:from,to:to,ledgerAccountId:ledgerAccountId); }
         [HttpGet]
         public ActionResult PrintCustomerStatement(int companyId,int ledgerAccountId,string from,string to)
         { return PrintLedgerBook(companyId,ledgerAccountId,from,to,"customerstatement"); }
+        // Only existing unlinked registrations may be reviewed for migration; never expose arbitrary asset ledgers.
+        private const string LegacyCustomerPredicate = @"m.CustomerId IS NULL AND a.IsActive=1 AND a.IsGroup=0 AND a.IsControl=0 AND a.AccountType='Asset' AND a.CashBankType='None'
+            AND NOT EXISTS(SELECT 1 FROM dbo.ACC_SupplierAccount x WHERE x.CompanyId=a.CompanyId AND x.AccountId=a.Id)
+            AND NOT EXISTS(SELECT 1 FROM dbo.ACC_SalesPostingAccount x WHERE x.CompanyId=a.CompanyId AND x.AccountId=a.Id)
+            AND NOT EXISTS(SELECT 1 FROM dbo.ACC_InventoryPostingAccount x WHERE x.CompanyId=a.CompanyId AND x.AccountId=a.Id)
+            AND NOT EXISTS(SELECT 1 FROM dbo.ACC_InventoryPosting x JOIN dbo.ACC_JournalLine l ON l.CompanyId=x.CompanyId AND l.JournalId=x.JournalId WHERE l.CompanyId=a.CompanyId AND l.AccountId=a.Id)
+            AND NOT EXISTS(SELECT 1 FROM dbo.ACC_TransferPosting x JOIN dbo.ACC_JournalLine l ON l.CompanyId=x.CompanyId AND l.JournalId=x.JournalId WHERE l.CompanyId=a.CompanyId AND l.AccountId=a.Id)
+            AND NOT EXISTS(SELECT 1 FROM dbo.ACC_SalesPosting x JOIN dbo.ACC_JournalLine l ON l.CompanyId=x.CompanyId AND l.JournalId=x.JournalId WHERE l.CompanyId=a.CompanyId AND l.AccountId=a.Id AND NOT EXISTS(SELECT 1 FROM dbo.ACC_CreditInvoice ci WHERE ci.CompanyId=x.CompanyId AND ci.JournalId=x.JournalId AND ci.AccountId=a.Id))";
+        private static List<CustomerProfileRow> ReadLegacyCustomerCandidates(POSDBMEntities db,int companyId)
+        {
+            return db.Database.SqlQuery<CustomerProfileRow>(@"SELECT a.Id AccountId,0 CustomerNo,a.Code,a.NameEn,a.NameAr,a.IsActive,CAST(NULL AS nvarchar(12)) CivilId,CAST(NULL AS nvarchar(500)) Address,
+              COALESCE(p.Phone,N'') Phone,COALESCE(p.Email,N'') Email,COALESCE(p.CreditLimit,0) CreditLimit,COALESCE(p.PaymentDays,0) PaymentDays
+              FROM dbo.ACC_CustomerLedger m JOIN dbo.ACC_Account a ON a.CompanyId=m.CompanyId AND a.Id=m.AccountId LEFT JOIN dbo.ACC_CustomerProfile p ON p.CompanyId=m.CompanyId AND p.AccountId=m.AccountId
+              WHERE m.CompanyId=@company AND "+LegacyCustomerPredicate+" ORDER BY a.Code,a.Id",Param("@company",companyId)).ToList();
+        }
+
+        private static void ValidateCustomerDetails(string name,string phone,string civilId,string address,string email,decimal creditLimit,int paymentDays)
+        {
+            Require(!string.IsNullOrWhiteSpace(name) && name.Trim().Length<=50,"Customer name is required (maximum 50 characters).");
+            Require(!string.IsNullOrWhiteSpace(phone) && System.Text.RegularExpressions.Regex.IsMatch(phone.Trim(),@"^[0-9]{1,10}$"),"Enter a mobile number of up to 10 digits.");
+            Require(string.IsNullOrWhiteSpace(civilId) || System.Text.RegularExpressions.Regex.IsMatch(civilId.Trim(),@"^[0-9]{12}$"),"Civil ID must contain 12 digits when provided.");
+            Text(address,500,false); Text(email,150,false);
+            Require(creditLimit>=0 && creditLimit<=9999999999999999.999m && decimal.Round(creditLimit,3)==creditLimit && paymentDays>=0 && paymentDays<=3650,"Invalid credit limit or payment terms.");
+            if(!string.IsNullOrWhiteSpace(email)) { try { var e=new System.Net.Mail.MailAddress(email.Trim()); Require(e.Address==email.Trim(),"Invalid email address."); } catch(FormatException) { Require(false,"Invalid email address."); } }
+        }
         [HttpPost, ValidateAntiForgeryToken]
-        public ActionResult RegisterCustomer(int companyId,int accountId)
+        public ActionResult CreateCustomer(int companyId,string name,string phone,string civilId,string address,string email,decimal creditLimit,int paymentDays,int? existingCustomerNo=null,int? legacyAccountId=null,bool confirmLegacy=false)
         {
             return Change(companyId,"customers","AR_ADD",db=>{
-                Require(ReadLedgerAccounts(db,companyId,"CustomerCandidate").Any(a=>a.Id==accountId),"Select an eligible individual customer asset ledger.");
-                db.Database.ExecuteSqlCommand("INSERT dbo.ACC_CustomerLedger(CompanyId,AccountId) VALUES(@company,@account)",Param("@company",companyId),Param("@account",accountId));
-                Audit(db,companyId,"Customer",accountId,"Registered"); return null;
+                ValidateCustomerDetails(name,phone,civilId,address,email,creditLimit,paymentDays);
+                name=name.Trim(); phone=phone.Trim();
+                if(legacyAccountId.HasValue)
+                {
+                    Require(POS.Services.ModuleAccess.IsAdministrator(HttpContext) && confirmLegacy,"Only an administrator may confirm a genuine legacy customer ledger migration.");
+                    var legacy=ReadLegacyCustomerCandidates(db,companyId).SingleOrDefault(x=>x.AccountId==legacyAccountId.Value);
+                    Require(legacy!=null && (string.Equals((legacy.NameEn??"").Trim(),name,StringComparison.OrdinalIgnoreCase) || string.Equals((legacy.NameAr??"").Trim(),name,StringComparison.OrdinalIgnoreCase)),"Legacy ledger must be eligible and its name must match the verified customer name exactly.");
+                    Require(string.IsNullOrWhiteSpace(legacy.Phone) || string.Equals(legacy.Phone.Trim(),phone,StringComparison.Ordinal),"Legacy ledger phone does not match. Reconcile the identity before migration.");
+                }
+                // Global POS customer numbers share the legacy namespace. Serialize number allocation with a table lock.
+                var maxNo=db.Database.SqlQuery<int>("SELECT ISNULL(MAX(Custno),0) FROM dbo.POS_ShareHolder WITH (TABLOCKX,HOLDLOCK)").Single();
+                int customerId,customerNo;
+                if(existingCustomerNo.HasValue)
+                {
+                    Require(existingCustomerNo.Value>0,"Invalid existing customer number.");
+                    var matches=db.Database.SqlQuery<int>("SELECT id FROM dbo.POS_ShareHolder WHERE Custno=@no",Param("@no",existingCustomerNo.Value)).ToList();
+                    Require(matches.Count==1,"Existing POS customer number must identify exactly one record.");
+                    customerId=matches[0]; customerNo=existingCustomerNo.Value;
+                    Require(db.Database.SqlQuery<int>("SELECT id FROM dbo.POS_ShareHolder WHERE id=@id AND MobileNo=@phone",Param("@id",customerId),Param("@phone",phone)).Any(),"Existing customer mobile must match the POS record.");
+                    Require(!db.Database.SqlQuery<int>("SELECT AccountId FROM dbo.ACC_CustomerLedger WHERE CustomerId=@id",Param("@id",customerId)).Any(),"This POS customer is already linked to an accounting company.");
+                }
+                else
+                {
+                    Require(maxNo<int.MaxValue,"Customer number range exhausted.");
+                    Require(!db.Database.SqlQuery<int>("SELECT id FROM dbo.POS_ShareHolder WHERE MobileNo=@phone",Param("@phone",phone)).Any(),"Mobile already exists. Enter the existing POS customer number to register it.");
+                    customerNo=Math.Max(0,maxNo)+1;
+                    customerId=db.Database.SqlQuery<int>(@"INSERT dbo.POS_ShareHolder(Custno,Purchaseamt,CustomerName,MobileNo,CivilId,Address) OUTPUT INSERTED.id VALUES(@no,0,@name,@phone,@civil,@address)",Param("@no",customerNo),Param("@name",name),Param("@phone",phone),Param("@civil",Text(civilId,12,false)),Param("@address",Text(address,500,false))).Single();
+                }
+                Require(!db.Database.SqlQuery<int>("SELECT id FROM dbo.POS_ShareHolder WHERE id<>@id AND (MobileNo=@phone OR (NULLIF(@civil,N'') IS NOT NULL AND CivilId=@civil))",Param("@id",customerId),Param("@phone",phone),Param("@civil",Text(civilId,12,false))).Any(),"Duplicate mobile or Civil ID.");
+                int accountId;
+                if(legacyAccountId.HasValue)
+                {
+                    accountId=legacyAccountId.Value;
+                    Require(db.Database.ExecuteSqlCommand("UPDATE dbo.ACC_CustomerLedger SET CustomerId=@id WHERE CompanyId=@company AND AccountId=@account AND CustomerId IS NULL",Param("@id",customerId),Param("@company",companyId),Param("@account",accountId))==1,"Legacy customer mapping changed. Reload and try again.");
+                }
+                else
+                {
+                    var group=db.Database.SqlQuery<int>("SELECT Id FROM dbo.ACC_Account WHERE CompanyId=@company AND Code=N'AR-CUSTOMERS' AND AccountType='Asset' AND IsGroup=1 AND IsActive=1 AND IsControl=0 AND CashBankType='None'",Param("@company",companyId)).SingleOrDefault();
+                    if(group==0)
+                    {
+                        Require(!db.Database.SqlQuery<int>("SELECT Id FROM dbo.ACC_Account WHERE CompanyId=@company AND Code=N'AR-CUSTOMERS'",Param("@company",companyId)).Any(),"Reserved customer group code is already used by an incompatible account. Review Chart of Accounts.");
+                        // Prefer the standard Current Assets group, then the Assets group; never put children under a detail ledger.
+                        var parent=db.Database.SqlQuery<int?>(@"SELECT TOP (1) CAST(Id AS int) FROM dbo.ACC_Account WHERE CompanyId=@company AND IsGroup=1 AND IsActive=1 AND AccountType='Asset' AND Code IN (N'1100',N'1000') ORDER BY CASE WHEN Code=N'1100' THEN 0 ELSE 1 END",Param("@company",companyId)).SingleOrDefault();
+                        group=db.Database.SqlQuery<int>(@"INSERT dbo.ACC_Account(CompanyId,Code,NameEn,NameAr,AccountType,ParentId,IsGroup,IsActive,NormalBalance,IsControl,CashBankType) OUTPUT INSERTED.Id VALUES(@company,N'AR-CUSTOMERS',N'Customer Receivables',N'ذمم العملاء','Asset',@parent,1,1,'Debit',0,'None')",Param("@company",companyId),Param("@parent",parent)).Single();
+                        Audit(db,companyId,"Account",group,"Created","Customer Receivables group");
+                    }
+                    accountId=db.Database.SqlQuery<int>(@"INSERT dbo.ACC_Account(CompanyId,Code,NameEn,NameAr,AccountType,ParentId,IsGroup,IsActive,NormalBalance,IsControl,CashBankType) OUTPUT INSERTED.Id VALUES(@company,@code,@name,@name,'Asset',@parent,0,1,'Debit',0,'None')",Param("@company",companyId),Param("@code","AR-C-"+customerNo),Param("@name",name),Param("@parent",group)).Single();
+                    db.Database.ExecuteSqlCommand("INSERT dbo.ACC_CustomerLedger(CompanyId,AccountId,CustomerId) VALUES(@company,@account,@id)",Param("@company",companyId),Param("@account",accountId),Param("@id",customerId));
+                    Audit(db,companyId,"Account",accountId,"Created","Customer ledger");
+                }
+                db.Database.ExecuteSqlCommand(@"UPDATE dbo.POS_ShareHolder SET CustomerName=@name,MobileNo=@phone,CivilId=@civil,Address=@address WHERE id=@id;
+                    UPDATE dbo.ACC_CustomerProfile SET Phone=@phone,Email=@email,CreditLimit=@limit,PaymentDays=@days WHERE CompanyId=@company AND AccountId=@account;
+                    IF @@ROWCOUNT=0 INSERT dbo.ACC_CustomerProfile(CompanyId,AccountId,Phone,Email,CreditLimit,PaymentDays) VALUES(@company,@account,@phone,@email,@limit,@days);",
+                    Param("@id",customerId),Param("@company",companyId),Param("@account",accountId),Param("@name",name),Param("@phone",phone),Param("@civil",Text(civilId,12,false)),Param("@address",Text(address,500,false)),Param("@email",Text(email,150,false)),Param("@limit",creditLimit),Param("@days",paymentDays));
+                Audit(db,companyId,"Customer",accountId,legacyAccountId.HasValue?"Linked":"Created","POS customer no: "+customerNo); return null;
             });
         }
         [HttpPost, ValidateAntiForgeryToken]
-        public ActionResult SaveCustomerProfile(int companyId,int accountId,string phone,string email,decimal creditLimit,int paymentDays)
+        public ActionResult SaveCustomerProfile(int companyId,int accountId,string name,string phone,string civilId,string address,string email,decimal creditLimit,int paymentDays)
         {
             return Change(companyId,"customers","AR_EDIT",db=>{
-                Require(db.Database.SqlQuery<int>("SELECT AccountId FROM dbo.ACC_CustomerLedger WHERE CompanyId=@company AND AccountId=@account",Param("@company",companyId),Param("@account",accountId)).Any(),"Customer not registered.");
-                Require(creditLimit>=0 && creditLimit<=9999999999999999.999m && decimal.Round(creditLimit,3)==creditLimit && paymentDays>=0 && paymentDays<=3650,"Invalid credit limit or payment terms.");
-                var ph=Text(phone,50,false); var em=Text(email,150,false);
-                if(!string.IsNullOrEmpty(em)) { try { var address=new System.Net.Mail.MailAddress(em); Require(address.Address==em,"Invalid email address."); } catch(FormatException) { Require(false,"Invalid email address."); } }
-                db.Database.ExecuteSqlCommand(@"UPDATE dbo.ACC_CustomerProfile SET Phone=@phone,Email=@email,CreditLimit=@limit,PaymentDays=@days WHERE CompanyId=@company AND AccountId=@account;
-                   IF @@ROWCOUNT=0 INSERT dbo.ACC_CustomerProfile(CompanyId,AccountId,Phone,Email,CreditLimit,PaymentDays) VALUES(@company,@account,@phone,@email,@limit,@days);",
-                   Param("@company",companyId),Param("@account",accountId),Param("@phone",ph),Param("@email",em),Param("@limit",creditLimit),Param("@days",paymentDays));
+                ValidateCustomerDetails(name,phone,civilId,address,email,creditLimit,paymentDays);
+                name=name.Trim(); phone=phone.Trim();
+                var customerId=db.Database.SqlQuery<int>("SELECT CustomerId FROM dbo.ACC_CustomerLedger WHERE CompanyId=@company AND AccountId=@account AND CustomerId IS NOT NULL",Param("@company",companyId),Param("@account",accountId)).SingleOrDefault();
+                Require(customerId>0,"Customer is not linked to a POS customer record.");
+                Require(!db.Database.SqlQuery<int>("SELECT id FROM dbo.POS_ShareHolder WITH (UPDLOCK,HOLDLOCK) WHERE id<>@id AND (MobileNo=@phone OR (NULLIF(@civil,N'') IS NOT NULL AND CivilId=@civil))",Param("@id",customerId),Param("@phone",phone),Param("@civil",Text(civilId,12,false))).Any(),"Duplicate mobile or Civil ID.");
+                db.Database.ExecuteSqlCommand(@"UPDATE dbo.POS_ShareHolder SET CustomerName=@name,MobileNo=@phone,CivilId=@civil,Address=@address WHERE id=@id;
+                    UPDATE dbo.ACC_Account SET NameEn=@name,NameAr=@name WHERE CompanyId=@company AND Id=@account;
+                    UPDATE dbo.ACC_CustomerProfile SET Phone=@phone,Email=@email,CreditLimit=@limit,PaymentDays=@days WHERE CompanyId=@company AND AccountId=@account;",
+                    Param("@id",customerId),Param("@company",companyId),Param("@account",accountId),Param("@name",name),Param("@phone",phone),Param("@civil",Text(civilId,12,false)),Param("@address",Text(address,500,false)),Param("@email",Text(email,150,false)),Param("@limit",creditLimit),Param("@days",paymentDays));
                 Audit(db,companyId,"Customer",accountId,"Profile saved"); return null;
             });
         }
@@ -612,7 +737,7 @@ namespace POS.Controllers
             return db.Database.SqlQuery<CustomerOutstandingRow>(@"WITH Customers AS (
                 SELECT a.Id AccountId,a.Code,a.NameEn,a.NameAr FROM dbo.ACC_CustomerLedger m
                 JOIN dbo.ACC_Account a ON a.CompanyId=m.CompanyId AND a.Id=m.AccountId
-                WHERE m.CompanyId=@company AND a.IsGroup=0 AND (@account IS NULL OR a.Id=@account)
+                WHERE m.CompanyId=@company AND a.IsGroup=0 AND (m.CustomerId IS NOT NULL OR EXISTS(SELECT 1 FROM dbo.ACC_CreditInvoice ci WHERE ci.CompanyId=m.CompanyId AND ci.AccountId=m.AccountId)) AND (@account IS NULL OR a.Id=@account)
             ), Notes AS (
                 SELECT InvoiceId,SUM(CASE WHEN VoucherType='DebitNote' THEN Amount ELSE 0 END) DebitNotes,
                 SUM(CASE WHEN VoucherType='CreditNote' THEN Amount ELSE 0 END) CreditNotes
@@ -693,7 +818,7 @@ namespace POS.Controllers
                 parameters.Add(new ReportParameter("Title",tr("Customer Outstanding (KWD)","أرصدة العملاء المستحقة (د.ك)")));
                 parameters.Add(new ReportParameter("Voucher",tr("Invoice dates","تواريخ الفواتير")));
                 parameters.Add(new ReportParameter("Date",start.Value.ToString("dd-MM-yyyy")+" - "+end.Value.ToString("dd-MM-yyyy")));
-                parameters.Add(new ReportParameter("Status",tr("Current posted balances; dates filter invoices only","الأرصدة المرحلة الحالية؛ التواريخ لتصفية الفواتير فقط")));
+                parameters.Add(new ReportParameter("Status",tr("Current balances; unlinked ledger-only registrations excluded; dates filter invoices only","الأرصدة الحالية؛ الحسابات غير المرتبطة دون فواتير مستبعدة؛ التواريخ لتصفية الفواتير فقط")));
                 parameters.Add(new ReportParameter("Narration",tr("Filtered outstanding: ","المستحق حسب التصفية: ")+rows.Sum(r=>r.Outstanding).ToString("N3")+" | "+tr("All invoice outstanding: ","مستحق كل الفواتير: ")+rows.Sum(r=>r.AllOutstanding).ToString("N3")));
                 parameters.Add(new ReportParameter("TotalLabel",tr("Totals","الإجماليات")));
                 parameters.Add(new ReportParameter("TotalDebit",rows.Sum(r=>r.Available).ToString("N3")));
@@ -876,7 +1001,7 @@ namespace POS.Controllers
                 AND (@note IS NULL OR j.Id=@note)
                 AND ((@debit=1 AND j.VoucherType='DebitNote' AND l.Debit>0 AND l.Credit=0) OR (@credit=1 AND j.VoucherType='CreditNote' AND l.Credit>0 AND l.Debit=0))
                 AND NOT EXISTS(SELECT 1 FROM dbo.ACC_Journal r WHERE r.CompanyId=j.CompanyId AND r.ReversesId=j.Id AND r.IsPosted=1)
-                AND NOT EXISTS(SELECT 1 FROM dbo.ACC_JournalLine z JOIN dbo.ACC_CustomerLedger q ON q.CompanyId=z.CompanyId AND q.AccountId=z.AccountId WHERE z.CompanyId=j.CompanyId AND z.JournalId=j.Id AND z.LineNumber<>1)
+                AND NOT EXISTS(SELECT 1 FROM dbo.ACC_JournalLine z JOIN dbo.ACC_CustomerLedger q ON q.CompanyId=z.CompanyId AND q.AccountId=z.AccountId WHERE z.CompanyId=j.CompanyId AND z.JournalId=j.Id AND z.LineNumber<>1 AND (q.CustomerId IS NOT NULL OR EXISTS(SELECT 1 FROM dbo.ACC_CreditInvoice ci WHERE ci.CompanyId=q.CompanyId AND ci.AccountId=q.AccountId)))
                 AND CASE WHEN j.VoucherType='DebitNote' THEN l.Debit ELSE l.Credit END>ISNULL(x.Allocated,0)
                 ORDER BY j.JournalDate,j.Id",Param("@company",companyId),Param("@account",accountId),Param("@debit",debit),Param("@credit",credit),new SqlParameter("@note",SqlDbType.Int){Value=noteId.HasValue?(object)noteId.Value:DBNull.Value}).ToList();
         }
@@ -930,7 +1055,7 @@ namespace POS.Controllers
         // Initial migration only: no existing journal activity (including drafts) on the customer ledger.
         private const string OpeningCustomerPredicate = @"a.AccountType='Asset' AND a.IsActive=1 AND a.IsGroup=0
             AND a.CashBankType='None' AND a.IsControl=0
-            AND EXISTS(SELECT 1 FROM dbo.ACC_CustomerLedger m WHERE m.CompanyId=a.CompanyId AND m.AccountId=a.Id)
+            AND EXISTS(SELECT 1 FROM dbo.ACC_CustomerLedger m WHERE m.CompanyId=a.CompanyId AND m.AccountId=a.Id AND m.CustomerId IS NOT NULL)
             AND NOT EXISTS(SELECT 1 FROM dbo.ACC_SupplierAccount m WHERE m.CompanyId=a.CompanyId AND m.AccountId=a.Id)
             AND NOT EXISTS(SELECT 1 FROM dbo.ACC_JournalLine l WHERE l.CompanyId=a.CompanyId AND l.AccountId=a.Id)";
         private const string OpeningOffsetPredicate = @"a.AccountType='Equity' AND a.IsActive=1 AND a.IsGroup=0
@@ -953,7 +1078,7 @@ namespace POS.Controllers
                 FROM dbo.ACC_Journal j JOIN dbo.ACC_JournalLine l ON l.CompanyId=j.CompanyId AND l.JournalId=j.Id
                 JOIN dbo.ACC_CustomerLedger m ON m.CompanyId=l.CompanyId AND m.AccountId=l.AccountId
                 JOIN dbo.ACC_Account a ON a.CompanyId=m.CompanyId AND a.Id=m.AccountId
-                WHERE j.CompanyId=@company AND j.VoucherType='Opening'
+                WHERE j.CompanyId=@company AND j.VoucherType='Opening' AND (m.CustomerId IS NOT NULL OR EXISTS(SELECT 1 FROM dbo.ACC_CreditInvoice ci WHERE ci.CompanyId=m.CompanyId AND ci.AccountId=m.AccountId))
                 ORDER BY j.Id DESC,l.LineNumber OFFSET @offset ROWS FETCH NEXT 26 ROWS ONLY",
                 Param("@company",companyId),Param("@offset",(page-1)*25)).ToList();
         }
@@ -1059,7 +1184,7 @@ namespace POS.Controllers
                     model.PostingAccounts = db.Database.SqlQuery<PostingAccountMapping>(
                         "SELECT PostingRole,AccountId FROM dbo.ACC_SalesPostingAccount WHERE CompanyId=@company",
                         Param("@company", companyId)).ToList().ToDictionary(x => x.PostingRole, x => x.AccountId);
-                    model.ChartAccounts = ReadChart(db, companyId);
+                    model.ChartAccounts = ReadPostingChart(db, companyId);
                     break;
                 case "inventoryposting":
                     var hasInventorySetup = db.Database.SqlQuery<int>(
@@ -1069,7 +1194,7 @@ namespace POS.Controllers
                         model.PostingAccounts = db.Database.SqlQuery<PostingAccountMapping>(
                             "SELECT PostingRole,AccountId FROM dbo.ACC_InventoryPostingAccount WHERE CompanyId=@company",
                             Param("@company", companyId)).ToList().ToDictionary(x => x.PostingRole, x => x.AccountId);
-                    model.ChartAccounts = ReadChart(db, companyId);
+                    model.ChartAccounts = ReadPostingChart(db, companyId);
                     break;
                 case "settings":
                     model.Settings = db.Database.SqlQuery<AccountingSettings>(
@@ -1167,6 +1292,12 @@ namespace POS.Controllers
                         Param("@company", companyId), Param("@offset", (model.Page - 1) * PageSize), Param("@size", PageSize + 1)).ToList();
                     break;
             }
+        }
+
+        private static List<ChartAccount> ReadPostingChart(POSDBMEntities db,int companyId)
+        {
+            var customers=new HashSet<int>(db.Database.SqlQuery<int>("SELECT AccountId FROM dbo.ACC_CustomerLedger WHERE CompanyId=@company AND CustomerId IS NOT NULL",Param("@company",companyId)).ToList());
+            return ReadChart(db,companyId).Where(a=>!customers.Contains(a.Id)).ToList();
         }
 
         private static List<ChartAccount> ReadChart(POSDBMEntities db, int companyId)
@@ -1458,6 +1589,8 @@ namespace POS.Controllers
                 Require(old != null, "Account not found.");
                 ValidateAccountAttributes(old.AccountType, old.IsGroup, normalBalance, isControl, cashBankType);
                 var en = Text(nameEn, 150); var ar = Text(nameAr, 150); var tax = Text(taxTreatment, 80, false);
+                if(db.Database.SqlQuery<int>("SELECT AccountId FROM dbo.ACC_CustomerLedger WHERE CompanyId=@company AND AccountId=@id AND CustomerId IS NOT NULL",Param("@company",companyId),Param("@id",accountId)).Any())
+                    Require(en==old.NameEn && ar==old.NameAr && normalBalance=="Debit" && !isControl && cashBankType=="None","Use Customer Master to change a customer name. A customer ledger must remain an individual debit receivable ledger.");
                 db.Database.ExecuteSqlCommand(
                     @"UPDATE dbo.ACC_Account SET NameEn=@en,NameAr=@ar,NormalBalance=@balance,IsControl=@control,
                       CashBankType=@cash,TaxTreatment=@tax WHERE CompanyId=@company AND Id=@id",
@@ -2001,14 +2134,14 @@ namespace POS.Controllers
         {
             var mapping = supplier ? "dbo.ACC_SupplierAccount" : "dbo.ACC_CustomerLedger";
             var type = supplier ? "Liability" : "Asset";
-            return new HashSet<int>(db.Database.SqlQuery<int>(@"SELECT a.Id FROM dbo.ACC_Account a WHERE a.CompanyId=@company AND a.IsActive=1 AND a.IsGroup=0 AND a.CashBankType='None' AND a.AccountType=@type AND (@supplier=1 OR a.IsControl=0) AND EXISTS(SELECT 1 FROM " + mapping + @" m WHERE m.CompanyId=a.CompanyId AND m.AccountId=a.Id)", Param("@company",companyId),Param("@type",type),Param("@supplier",supplier)).ToList());
+            return new HashSet<int>(db.Database.SqlQuery<int>(@"SELECT a.Id FROM dbo.ACC_Account a WHERE a.CompanyId=@company AND a.IsActive=1 AND a.IsGroup=0 AND a.CashBankType='None' AND a.AccountType=@type AND (@supplier=1 OR a.IsControl=0) AND EXISTS(SELECT 1 FROM " + mapping + @" m WHERE m.CompanyId=a.CompanyId AND m.AccountId=a.Id" + (supplier ? "" : " AND m.CustomerId IS NOT NULL AND NOT EXISTS(SELECT 1 FROM dbo.ACC_InventoryPostingAccount x WHERE x.CompanyId=a.CompanyId AND x.AccountId=a.Id) AND NOT EXISTS(SELECT 1 FROM dbo.ACC_SalesPostingAccount x WHERE x.CompanyId=a.CompanyId AND x.AccountId=a.Id)") + ")", Param("@company",companyId),Param("@type",type),Param("@supplier",supplier)).ToList());
         }
 
         private static HashSet<int> DebitNoteAdjustmentIds(POSDBMEntities db, int companyId)
         {
             return new HashSet<int>(db.Database.SqlQuery<int>(@"SELECT a.Id FROM dbo.ACC_Account a WHERE a.CompanyId=@company AND a.IsActive=1 AND a.IsGroup=0 AND a.IsControl=0 AND a.CashBankType='None'
                 AND NOT EXISTS(SELECT 1 FROM dbo.ACC_SupplierAccount m WHERE m.CompanyId=a.CompanyId AND m.AccountId=a.Id)
-                AND NOT EXISTS(SELECT 1 FROM dbo.ACC_CustomerLedger m WHERE m.CompanyId=a.CompanyId AND m.AccountId=a.Id)",Param("@company",companyId)).ToList());
+                AND NOT EXISTS(SELECT 1 FROM dbo.ACC_CustomerLedger m WHERE m.CompanyId=a.CompanyId AND m.AccountId=a.Id AND (m.CustomerId IS NOT NULL OR EXISTS(SELECT 1 FROM dbo.ACC_CreditInvoice ci WHERE ci.CompanyId=m.CompanyId AND ci.AccountId=m.AccountId)))",Param("@company",companyId)).ToList());
         }
 
         private static void ValidateDebitNote(POSDBMEntities db, int companyId, List<AccountingJournalLine> lines)
@@ -2345,7 +2478,7 @@ namespace POS.Controllers
                 Require(accountIds != null && accountIds.Length == SalesPostingRoles.Count,
                     "Select valid sales posting accounts.");
                 var validIds = new HashSet<int>(db.Database.SqlQuery<int>(
-                    "SELECT Id FROM dbo.ACC_Account WHERE CompanyId=@company AND IsActive=1 AND IsGroup=0",
+                    "SELECT Id FROM dbo.ACC_Account a WHERE CompanyId=@company AND IsActive=1 AND IsGroup=0 AND NOT EXISTS(SELECT 1 FROM dbo.ACC_CustomerLedger m WHERE m.CompanyId=a.CompanyId AND m.AccountId=a.Id AND m.CustomerId IS NOT NULL)",
                     Param("@company", companyId)));
                 Require(accountIds.All(id => id == 0 || validIds.Contains(id)), "Select active detail ledgers from this store.");
                 if (enabled)
@@ -2390,7 +2523,7 @@ namespace POS.Controllers
                     "SELECT CASE WHEN OBJECT_ID(N'dbo.ACC_InventoryPostingAccount',N'U') IS NULL THEN 0 ELSE 1 END").Single() == 1,
                     "Install the inventory posting accounts SQL script first.");
                 var validIds = new HashSet<int>(db.Database.SqlQuery<int>(
-                    "SELECT Id FROM dbo.ACC_Account WHERE CompanyId=@company AND IsActive=1 AND IsGroup=0",
+                    "SELECT Id FROM dbo.ACC_Account a WHERE CompanyId=@company AND IsActive=1 AND IsGroup=0 AND NOT EXISTS(SELECT 1 FROM dbo.ACC_CustomerLedger m WHERE m.CompanyId=a.CompanyId AND m.AccountId=a.Id AND m.CustomerId IS NOT NULL)",
                     Param("@company", companyId)));
                 Require(accountIds.All(id => id == 0 || validIds.Contains(id)), "Select active detail ledgers from this store.");
 

@@ -1,4 +1,4 @@
-@model POS.Models.AccountingPage
+﻿@model POS.Models.AccountingPage
 @using POS.Controllers
 @using System.Collections.Generic
 @using System.Linq
@@ -8,41 +8,184 @@
     var customers = (List<AccountsController.CustomerProfileRow>)ViewData["Customers"];
 }
 <h2 class="h5">@tr("Customer Master", "بيانات العملاء")</h2>
-<p>@tr("Register an existing individual customer ledger. Create it in Chart of Accounts first if necessary. Do not register inventory or other asset ledgers.", "سجل حساب العميل الفردي الموجود. أنشئ الحساب في دليل الحسابات أولاً عند الحاجة. لا تسجل حسابات المخزون أو الأصول الأخرى.")</p>
 @if(Model.Can("AR_ADD")) {
-    using(Html.BeginForm("RegisterCustomer","Accounts",FormMethod.Post,new { @class="accounts-form", data_enter_flow="true" })) {
+    using(Html.BeginForm("CreateCustomer","Accounts",FormMethod.Post,new { @class="accounts-form", data_enter_flow="true" })) {
         @Html.AntiForgeryToken()
         <input type="hidden" name="companyId" value="@Model.Company.Id" />
         <div class="form-row align-items-end">
-            <div class="form-group col-md-8"><label for="customerAccount">@tr("Individual customer ledger", "حساب العميل الفردي")</label>
-                <select class="form-control" name="accountId" id="customerAccount" required><option value="">@tr("Select account", "اختر الحساب")</option>
-                @foreach(var a in Model.Accounts) { <option value="@a.Id">@a.Code - @(ar ? a.NameAr : a.NameEn)</option> }
+        <div class="form-group col-md-3"><label>@tr("Customer ID / No.", "رقم العميل")</label><input class="form-control" readonly tabindex="-1" value="@tr("Auto generated", "تلقائي")" /></div>
+        <div class="form-group col-md-3"><label>@tr("Existing POS Customer No. (optional)", "رقم عميل نقاط البيع الحالي (اختياري)")</label><input class="form-control" id="existingPosCustomerNo" name="existingCustomerNo" type="number" min="1" max="2147483647" step="1" autocomplete="off" /></div>
+<div class="form-group col-md-3"><label>@tr("Customer Name", "اسم العميل") *</label><input class="form-control" name="name" type="text" maxlength="50" required /></div>
+<div class="form-group col-md-3"><label>@tr("Mobile No.", "رقم الجوال") *</label><input class="form-control" name="phone" type="tel" maxlength="10" required pattern="[0-9]{1,10}" inputmode="numeric" /></div>
+<div class="form-group col-md-3"><label>@tr("Civil ID", "الرقم المدني")</label><input class="form-control" name="civilId" type="text" maxlength="12" pattern="[0-9]{12}" inputmode="numeric" /></div>
+<div class="form-group col-md-4"><label>@tr("Address", "العنوان")</label><input class="form-control" name="address" type="text" maxlength="500" /></div>
+<div class="form-group col-md-3"><label>@tr("Email", "البريد الإلكتروني")</label><input class="form-control" name="email" type="email" maxlength="150" /></div>
+<div class="form-group col-md-2"><label>@tr("Credit Limit (KWD)", "حد الائتمان")</label><input class="form-control" name="creditLimit" type="number" min="0" step="0.001" required value="0.000"  /></div>
+<div class="form-group col-md-2"><label>@tr("Payment Days", "أيام الدفع")</label><input class="form-control" name="paymentDays" type="number" min="0" max="3650" required value="0"  /></div>
+@if(Model.IsAdministrator) {
+    var candidates=ViewData["LegacyCustomerCandidates"] as List<AccountsController.CustomerProfileRow>;
+    if(candidates!=null && candidates.Count>0) {
+        <div class="form-group col-12">
+            <details>
+                <summary>@tr("Migration only — preserve an existing genuine customer ledger", "للترحيل فقط — الاحتفاظ بحساب عميل حقيقي موجود")</summary>
+                <label for="legacyAccountId">@tr("Verified legacy customer ledger (optional)", "حساب العميل القديم المؤكد (اختياري)")</label>
+                <select class="form-control" id="legacyAccountId" name="legacyAccountId"><option value="">@tr("Create a new ledger automatically", "إنشاء حساب جديد تلقائياً")</option>
+                @foreach(var l in candidates) { <option value="@l.AccountId">@l.Code - @l.NameEn | @tr("Phone", "الهاتف"): @l.Phone | @tr("Limit", "الحد"): @l.CreditLimit.ToString("0.000") | @tr("Days", "أيام"): @l.PaymentDays</option> }
                 </select>
-            </div>
-            <div class="form-group col-md-4"><button class="btn btn-success" type="submit">@tr("Register Customer", "تسجيل العميل")</button></div>
+                <label><input type="checkbox" name="confirmLegacy" value="true" /> @tr("I verified this is the same customer and checked the existing balance and credit settings.", "تحققت من أن الحساب لنفس العميل ومن الرصيد وإعدادات الائتمان الحالية.")</label>
+                <p class="small">@tr("The ledger name and any existing phone must match. Review and enter the previous credit settings before saving. Inventory and posting ledgers are excluded.", "يجب تطابق اسم الحساب والهاتف الموجود. راجع وأدخل إعدادات الائتمان السابقة قبل الحفظ. تستبعد حسابات المخزون والترحيل.")</p>
+            </details>
         </div>
     }
 }
-<p class="small">@tr("Credit limit and payment days are reference settings only; no invoice allocation or sales blocking is enabled.", "حد الائتمان ومدة الدفع إعدادات مرجعية فقط؛ لا يوجد تخصيص للفواتير أو منع للبيع.")</p>
+<div class="form-group col-md-2"><button class="btn btn-success" type="submit">@tr("Save Customer", "حفظ العميل")</button></div>
+<div class="col-12"><div id="existingPosLookupMessage" role="status" aria-live="polite" class="alert py-2 mb-2" style="display:none"></div></div>
+        </div>
+    }
+}
+<p class="small">@tr("A customer ledger is created automatically. Existing POS customers can be registered using their customer number and matching mobile. Credit rules follow Sales Posting Setup.", "يتم إنشاء حساب العميل تلقائياً. يمكن تسجيل العميل الحالي باستخدام رقمه ورقم جواله المطابق. تتبع قواعد الائتمان إعدادات ترحيل المبيعات.")</p>
+@{ var legacy=(List<string>)ViewData["LegacyCustomers"]; }
+@if(legacy != null && legacy.Count>0) {
+    <div class="alert alert-warning">@tr("Unlinked legacy ledgers — review before migration. These are not available for new credit sales. Existing journals are retained; ledger-only registrations are excluded from customer totals until reviewed.", "حسابات قديمة غير مرتبطة — راجعها قبل الترحيل. لا تتاح للمبيعات الآجلة الجديدة. تبقى القيود القديمة؛ تستبعد الحسابات دون فواتير من إجماليات العملاء حتى مراجعتها.")
+    <ul>@foreach(var l in legacy) { <li>@l</li> }</ul></div>
+}
+<h3 class="h6 mt-3">@tr("Registered Customers", "العملاء المسجلون")</h3>
+@using(Html.BeginForm("CustomerMaster","Accounts",FormMethod.Get,new { @class="accounts-form", data_enter_flow="true" })) {
+    <input type="hidden" name="companyId" value="@Model.Company.Id" />
+    <div class="form-row align-items-end">
+        <div class="form-group col-md-6"><label for="customerSearch">@tr("Search customer ID, name or mobile", "البحث برقم العميل أو الاسم أو الجوال")</label><input class="form-control" id="customerSearch" name="customerSearch" maxlength="100" value="@Convert.ToString(ViewData["CustomerSearch"])" /></div>
+        <div class="form-group col-md-4"><button type="submit" class="btn btn-primary">@tr("Search", "بحث")</button> <a class="btn btn-default" href="@Url.Action("CustomerMaster",new {companyId=Model.Company.Id})">@tr("Clear", "مسح")</a></div>
+    </div>
+}
 @foreach(var c in customers.Take(25)) {
     <div class="border rounded p-2 mb-2">
-        <strong>@c.Code - @(ar ? c.NameAr : c.NameEn)</strong> @(!c.IsActive ? tr("(Inactive)", "(غير نشط)") : "")
+        <strong>@c.CustomerNo - @c.NameEn</strong> <small>@c.Code</small> @(!c.IsActive ? tr("(Inactive)", "(غير نشط)") : "")
         @if(Model.Can("AR_STMT_VIEW")) { <a class="btn btn-sm btn-outline-primary" href="@Url.Action("CustomerStatement",new {companyId=Model.Company.Id,ledgerAccountId=c.AccountId})">@tr("Statement", "كشف الحساب")</a> }
         @using(Html.BeginForm("SaveCustomerProfile","Accounts",FormMethod.Post,new { @class="accounts-form", data_enter_flow="true" })) {
             @Html.AntiForgeryToken()
             <input type="hidden" name="companyId" value="@Model.Company.Id" /><input type="hidden" name="accountId" value="@c.AccountId" />
             <div class="form-row align-items-end">
-                <div class="form-group col-md-3"><label for="phone-@c.AccountId">@tr("Phone", "الهاتف")</label><input class="form-control" id="phone-@c.AccountId" name="phone" maxlength="50" value="@c.Phone" readonly="@(!Model.Can("AR_EDIT") ? "readonly" : null)" /></div>
-                <div class="form-group col-md-3"><label for="email-@c.AccountId">@tr("Email", "البريد الإلكتروني")</label><input class="form-control" id="email-@c.AccountId" name="email" type="email" maxlength="150" value="@c.Email" readonly="@(!Model.Can("AR_EDIT") ? "readonly" : null)" /></div>
-                <div class="form-group col-md-2"><label for="limit-@c.AccountId">@tr("Credit limit (KWD)", "حد الائتمان (د.ك)")</label><input class="form-control" id="limit-@c.AccountId" name="creditLimit" type="number" min="0" step="0.001" required value="@c.CreditLimit.ToString("0.000",System.Globalization.CultureInfo.InvariantCulture)" readonly="@(!Model.Can("AR_EDIT") ? "readonly" : null)" /></div>
-                <div class="form-group col-md-2"><label for="days-@c.AccountId">@tr("Payment days", "أيام الدفع")</label><input class="form-control" id="days-@c.AccountId" name="paymentDays" type="number" min="0" max="3650" required value="@c.PaymentDays" readonly="@(!Model.Can("AR_EDIT") ? "readonly" : null)" /></div>
-                @if(Model.Can("AR_EDIT")) { <div class="form-group col-md-2"><button class="btn btn-primary" type="submit">@tr("Save", "حفظ")</button></div> }
+<div class="form-group col-md-3"><label>@tr("Customer Name", "اسم العميل") *</label><input class="form-control" name="name" type="text" maxlength="50" required value="@c.NameEn" readonly="@(!Model.Can("AR_EDIT") ? "readonly" : null)" /></div>
+<div class="form-group col-md-3"><label>@tr("Mobile No.", "رقم الجوال") *</label><input class="form-control" name="phone" type="tel" maxlength="10" required pattern="[0-9]{1,10}" inputmode="numeric" value="@c.Phone" readonly="@(!Model.Can("AR_EDIT") ? "readonly" : null)" /></div>
+<div class="form-group col-md-3"><label>@tr("Civil ID", "الرقم المدني")</label><input class="form-control" name="civilId" type="text" maxlength="12" pattern="[0-9]{12}" inputmode="numeric" value="@c.CivilId" readonly="@(!Model.Can("AR_EDIT") ? "readonly" : null)" /></div>
+<div class="form-group col-md-4"><label>@tr("Address", "العنوان")</label><input class="form-control" name="address" type="text" maxlength="500" value="@c.Address" readonly="@(!Model.Can("AR_EDIT") ? "readonly" : null)" /></div>
+<div class="form-group col-md-3"><label>@tr("Email", "البريد الإلكتروني")</label><input class="form-control" name="email" type="email" maxlength="150" value="@c.Email" readonly="@(!Model.Can("AR_EDIT") ? "readonly" : null)" /></div>
+<div class="form-group col-md-2"><label>@tr("Credit Limit (KWD)", "حد الائتمان")</label><input class="form-control" name="creditLimit" type="number" min="0" step="0.001" required value="@c.CreditLimit.ToString("0.000",System.Globalization.CultureInfo.InvariantCulture)" readonly="@(!Model.Can("AR_EDIT") ? "readonly" : null)" /></div>
+<div class="form-group col-md-2"><label>@tr("Payment Days", "أيام الدفع")</label><input class="form-control" name="paymentDays" type="number" min="0" max="3650" required value="@c.PaymentDays" readonly="@(!Model.Can("AR_EDIT") ? "readonly" : null)" /></div>
+@if(Model.Can("AR_EDIT")) { <div class="form-group col-md-2"><button class="btn btn-primary" type="submit">@tr("Save", "حفظ")</button></div> }
             </div>
         }
     </div>
 }
-@if(customers.Count==0) { <p>@tr("No registered customers.", "لا يوجد عملاء مسجلون.")</p> }
+@if(customers.Count==0) { <p>@tr("No linked customers.", "لا يوجد عملاء مرتبطون.")</p> }
 <div class="d-flex" style="gap:8px">
-@if(Model.Page>1) { <a class="btn btn-secondary" href="@Url.Action("CustomerMaster",new {companyId=Model.Company.Id,page=Model.Page-1})">@tr("Previous", "السابق")</a> }
-@if(customers.Count>25) { <a class="btn btn-secondary" href="@Url.Action("CustomerMaster",new {companyId=Model.Company.Id,page=Model.Page+1})">@tr("Next", "التالي")</a> }
+@if(Model.Page>1) { <a class="btn btn-secondary" href="@Url.Action("CustomerMaster",new {companyId=Model.Company.Id,page=Model.Page-1,customerSearch=Convert.ToString(ViewData["CustomerSearch"])})">@tr("Previous", "السابق")</a> }
+@if(customers.Count>25) { <a class="btn btn-secondary" href="@Url.Action("CustomerMaster",new {companyId=Model.Company.Id,page=Model.Page+1,customerSearch=Convert.ToString(ViewData["CustomerSearch"])})">@tr("Next", "التالي")</a> }
 </div>
+
+<script>
+(function () {
+    var field = document.getElementById('existingPosCustomerNo');
+    // Select the existing value whenever a Customer Master textbox receives focus.
+    function selectText(c) {
+        if (!c || c.tagName !== 'INPUT' || c.readOnly || c.disabled ||
+            !/^(text|tel|email|number|search|url|password)$/.test(c.type)) return;
+        try { c.select(); } catch (ignore) { }
+    }
+    document.addEventListener('focusin', function(e) {
+        var c = e.target;
+        if (c.form && c.form.classList.contains('accounts-form')) selectText(c);
+    });
+    if (!field) return;
+    var form = field.form, message = document.getElementById('existingPosLookupMessage');
+    var names = ['name', 'phone', 'civilId', 'address'];
+    var hideTimer, version = 0, verified = '', pending = false, inFlight = '', advanceTo = null;
+    var messages = {
+        notfound: @Html.Raw(System.Web.Helpers.Json.Encode(tr("Existing POS customer not found.", "لم يتم العثور على عميل نقاط البيع."))),
+        duplicate: @Html.Raw(System.Web.Helpers.Json.Encode(tr("Duplicate customer number. Verify the POS customer records.", "رقم عميل مكرر. تحقق من سجلات العملاء."))),
+        linked: @Html.Raw(System.Web.Helpers.Json.Encode(tr("This customer is already registered in Accounts.", "هذا العميل مسجل بالفعل في الحسابات."))),
+        error: @Html.Raw(System.Web.Helpers.Json.Encode(tr("Unable to fetch customer details. Please try again.", "تعذر جلب بيانات العميل. حاول مرة أخرى."))),
+        invalid: @Html.Raw(System.Web.Helpers.Json.Encode(tr("Enter a valid existing POS customer number.", "أدخل رقم عميل نقاط بيع صالحاً.")))
+    };
+    function alertError(key) {
+        clearTimeout(hideTimer);
+        message.className = 'alert alert-danger py-2 mb-2';
+        message.textContent = messages[key] || messages.error;
+        message.style.display = '';
+        hideTimer = setTimeout(function () { message.style.display = 'none'; }, 4000);
+    }
+    function hide() { clearTimeout(hideTimer); message.style.display = 'none'; }
+    function clearDetails() { names.forEach(function (n) { form.elements[n].value = ''; }); }
+    function lookup() {
+        var value = field.value.trim();
+        if (!value) return;
+        if (verified === value || (pending && inFlight === value)) return;
+        if (!/^[0-9]+$/.test(value) || Number(value) <= 0 || Number(value) > 2147483647) { alertError('invalid'); return; }
+        var request = ++version;
+        var before = names.map(function(n) { return form.elements[n].value; });
+        pending = true; inFlight = value;
+        var data = new URLSearchParams();
+        data.append('__RequestVerificationToken', form.elements['__RequestVerificationToken'].value);
+        data.append('companyId', form.elements['companyId'].value);
+        data.append('customerNo', value);
+        fetch('@Url.Action("LookupExistingPosCustomer", "Accounts")', { method: 'POST', credentials: 'same-origin', body: data, cache: 'no-store' })
+            .then(function (r) { if (!r.ok) throw new Error('lookup'); return r.json(); })
+            .then(function (r) {
+                if (request !== version || field.value.trim() !== value) return;
+                pending = false; inFlight = '';
+                if (r.status !== 'ok') { advanceTo = null; alertError(r.status); return; }
+                names.forEach(function (n,i) { if (form.elements[n].value === before[i]) form.elements[n].value = r[n] || ''; });
+                verified = value; hide();
+                var next = advanceTo; advanceTo = null;
+                if (next && document.activeElement === field) next.focus();
+                else if (names.some(function(n) { return form.elements[n] === document.activeElement; })) selectText(document.activeElement);
+            }).catch(function () {
+                if (request !== version) return;
+                pending = false; inFlight = ''; advanceTo = null; alertError('error');
+            });
+    }
+    field.addEventListener('input', function () {
+        ++version; verified = ''; pending = false; inFlight = ''; advanceTo = null; hide(); clearDetails();
+    });
+    field.addEventListener('blur', lookup);
+    // Limit navigation to this creation form; do not change shared navigation.
+    function controls() {
+        return Array.prototype.filter.call(form.elements, function(c) {
+            return /^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(c.tagName) && !c.disabled && !c.readOnly &&
+                c.type !== 'hidden' && c.type !== 'reset' && c.tabIndex >= 0 && c.getClientRects().length > 0;
+        });
+    }
+    form.addEventListener('keydown', function(e) {
+        if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.isComposing || e.defaultPrevented) return;
+        var c = e.target, list = controls(), index = list.indexOf(c);
+        if (index < 0) return;
+        var rtl = getComputedStyle(form).direction === 'rtl';
+        var steps = {Enter:1, ArrowDown:1, ArrowUp:-1, ArrowRight:rtl?-1:1, ArrowLeft:rtl?1:-1};
+        var step = steps[e.key];
+        if (!step) return;
+        // Leave native dropdown/checkbox interaction and text caret movement intact.
+        if (e.key !== 'Enter' && (c.tagName === 'SELECT' || c.type === 'checkbox')) return;
+        if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && typeof c.selectionStart === 'number') {
+            if (!(c.selectionStart === 0 && c.selectionEnd === c.value.length) && (c.selectionStart !== c.selectionEnd || (e.key === 'ArrowLeft' && c.selectionStart > 0) || (e.key === 'ArrowRight' && c.selectionEnd < c.value.length))) return;
+        }
+        e.preventDefault(); e.stopPropagation();
+        if (e.repeat && e.key === 'Enter') return;
+        if (e.key === 'Enter' && c.type === 'submit') { c.click(); return; }
+        var next = list[index + step];
+        if (!next) return;
+        if (c === field && e.key === 'Enter' && field.value.trim() && verified !== field.value.trim()) {
+            advanceTo = next; lookup(); return;
+        }
+        next.focus();
+    }, true);
+    function initialFocus() { field.focus(); }
+    if (document.readyState === 'complete') initialFocus();
+    else window.addEventListener('load', initialFocus, {once:true});
+    form.addEventListener('submit', function (e) {
+        if (field.value.trim() && verified !== field.value.trim()) {
+            e.preventDefault(); e.stopImmediatePropagation();
+            if (!pending) field.focus();
+        }
+    }, true);
+})();
+</script>

@@ -292,9 +292,7 @@ namespace POS.Controllers
         //public JsonResult ItemSearch(string search)
         //{
         //    // return Json(GetItemList(search), JsonRequestBehavior.AllowGet);
-
         //}
-
 
         [HttpGet]
         public JsonResult ItemSearch(string search, int page = 1)
@@ -401,8 +399,119 @@ namespace POS.Controllers
                 ORDER BY CASE WHEN P.BarCode=@code THEN 0 ELSE 1 END, P.Id, I.id;",
                 new SqlParameter("@code", code), StorePackingSql.StoreParameter(storeNo)).FirstOrDefault();
 
+            //if (result == null)
+            //    return CartJson(false, "Item Not Found");
+
+            // Vegetable / weighing scale barcode fallback
             if (result == null)
-                return CartJson(false, "Item Not Found");
+            {
+                // Validate weighing scale barcode
+                if (code.Length != 13 ||
+                    code.Any(c => c < '0' || c > '9'))
+                {
+                    return CartJson(false, "Item Not Found");
+                }
+
+                // Get barcode settings for current Store and POS
+                var barcodeSetup = _unitOfWork
+                    .GetRepositoryInstance<POS_AppSetup>()
+                    .GetListParameter(x =>
+                        x.PosNo == posNo &&
+                        x.store_code == storeNo.Trim())
+                    .FirstOrDefault();
+
+                if (barcodeSetup == null)
+                    return CartJson(false, "Item Not Found");
+
+                int prefix = Convert.ToInt32(barcodeSetup.Prefix);
+                int barcodeType = Convert.ToInt32(
+                    barcodeSetup.BARCODE_TYPE_CODE);
+
+                // Validate configured prefix
+                if (Convert.ToInt32(code.Substring(0, 2)) != prefix)
+                    return CartJson(false, "Item Not Found");
+
+                string itemBarcode;
+
+                // Extract actual vegetable barcode
+                if (barcodeType == 4)
+                {
+                    itemBarcode = code.Substring(3, 4);
+                }
+                else if (barcodeType == 5)
+                {
+                    itemBarcode = code.Substring(2, 5);
+                }
+                else
+                {
+                    return CartJson(false, "Invalid Barcode Type");
+                }
+
+                // Fetch vegetable item using extracted barcode
+                result = db.Database.SqlQuery<TouchPackingLookup>(@"
+        SELECT TOP (1)
+            P.BarCode,
+            P.Product_No,
+            P.UnitID,
+            COALESCE(SP.Packing, P.Packing) AS Packing,
+            I.Product_NameEng,
+            I.Product_NameArb,
+            I.Product_Group,
+            I.SUPP_CODE,
+            I.SUPP_NAME,
+            I.SUPP_NAME_ENG,
+            P.SaleLast AS BaseSaleLast,
+            COALESCE(
+                SP.SalePriceOverride,
+                SP.SaleLast,
+                P.SaleLast
+            ) AS SaleLast,
+            COALESCE(
+                SP.CostAvg,
+                P.CostAvg
+            ) AS CostAvg
+        FROM dbo.POS_ItemPacking P
+        JOIN dbo.POS_ITEM I
+            ON P.Product_No = I.Product_No
+        " + StorePackingSql.Join + @"
+        WHERE P.BarCode = @code
+          AND " + StorePackingSql.Available + @"
+        ORDER BY P.Id, I.id;",
+                    new SqlParameter("@code", itemBarcode),
+                    StorePackingSql.StoreParameter(storeNo)
+                ).FirstOrDefault();
+
+                if (result == null)
+                    return CartJson(false, "Item Not Found");
+
+                decimal salePrice = ToDecimal(result.SaleLast);
+
+                if (salePrice <= 0)
+                    return CartJson(false, "Invalid Item Sale Price");
+
+                // Extract total price from weighing scale barcode
+                decimal barcodeAmount =
+                    decimal.Parse(
+                        code.Substring(7, 5),
+                        CultureInfo.InvariantCulture
+                    ) / 1000m;
+
+                if (barcodeAmount <= 0)
+                    return CartJson(false, "Invalid Barcode Amount");
+
+                // Calculate actual vegetable quantity
+                qty = Math.Round(barcodeAmount / salePrice, 3);
+
+                if (qty <= 0)
+                    return CartJson(false, "Invalid Item Quantity");
+
+                // Prevent charging a different amount due to quantity rounding
+                if (Math.Round(qty * salePrice, 3) != barcodeAmount)
+                    return CartJson(false, "Barcode Amount Mismatch");
+
+                // Use original item barcode for existing stock and cart logic
+                code = result.BarCode;
+            }
 
             try
             {
@@ -656,7 +765,7 @@ namespace POS.Controllers
 
         private bool CreditSalesEnabled(string storeNo)
         {
-            if (db.Database.SqlQuery<int>("SELECT CASE WHEN COL_LENGTH(N'dbo.ACC_SalesPostingSetup',N'CreditSalesEnabled') IS NULL THEN 0 ELSE 1 END").Single()==0) return false;
+            if (db.Database.SqlQuery<int>("SELECT CASE WHEN COL_LENGTH(N'dbo.ACC_SalesPostingSetup',N'CreditSalesEnabled') IS NULL OR COL_LENGTH(N'dbo.ACC_CustomerLedger',N'CustomerId') IS NULL THEN 0 ELSE 1 END").Single()==0) return false;
             return db.Database.SqlQuery<int>(@"SELECT COUNT(*) FROM dbo.ACC_SalesPostingSetup s
                 WHERE s.CompanyId=(SELECT TOP (1) id FROM dbo.POS_AppCompany WHERE Store_Code=@store ORDER BY id)
                   AND s.IsEnabled=1 AND s.CreditSalesEnabled=1",new SqlParameter("@store",storeNo)).Single()==1;
@@ -664,12 +773,17 @@ namespace POS.Controllers
         private const string CreditCustomerSql = @" FROM dbo.ACC_CustomerProfile p
             JOIN dbo.ACC_CustomerLedger m ON m.CompanyId=p.CompanyId AND m.AccountId=p.AccountId
             JOIN dbo.ACC_Account a ON a.CompanyId=m.CompanyId AND a.Id=m.AccountId
-            WHERE a.CompanyId=(SELECT TOP (1) id FROM dbo.POS_AppCompany WHERE Store_Code=@store ORDER BY id)
+            JOIN dbo.POS_ShareHolder h ON h.id=m.CustomerId
+            WHERE h.Custno>0 AND NULLIF(LTRIM(RTRIM(h.CustomerName)),N'') IS NOT NULL AND NULLIF(LTRIM(RTRIM(h.MobileNo)),N'') IS NOT NULL AND a.CompanyId=(SELECT TOP (1) id FROM dbo.POS_AppCompany WHERE Store_Code=@store ORDER BY id)
               AND a.IsActive=1 AND a.IsGroup=0 AND a.IsControl=0 AND a.AccountType='Asset' AND a.CashBankType='None'
               AND p.PaymentDays BETWEEN 0 AND 3650
-              AND NOT EXISTS(SELECT 1 FROM dbo.ACC_SupplierAccount s WHERE s.CompanyId=a.CompanyId AND s.AccountId=a.Id)";
+              AND NOT EXISTS(SELECT 1 FROM dbo.ACC_SupplierAccount s WHERE s.CompanyId=a.CompanyId AND s.AccountId=a.Id)
+              AND NOT EXISTS(SELECT 1 FROM dbo.ACC_InventoryPostingAccount x WHERE x.CompanyId=a.CompanyId AND x.AccountId=a.Id)
+              AND NOT EXISTS(SELECT 1 FROM dbo.ACC_SalesPostingAccount x WHERE x.CompanyId=a.CompanyId AND x.AccountId=a.Id)";
         public sealed class CreditCustomerRow
         {
+            public int CustomerNo { get; set; }
+            public string MobileNo { get; set; }
             public int Id { get; set; }
             public string Code { get; set; }
             public string NameEn { get; set; }
@@ -677,15 +791,18 @@ namespace POS.Controllers
             public int PaymentDays { get; set; }
         }
         [HttpGet]
-        public JsonResult SearchCreditCustomers(string q)
+        public JsonResult SearchCreditCustomers(string q,string field=null)
         {
             if (Session["UserName"]==null || !ModuleAccess.Has(HttpContext,PosModule.TouchPos) || !CreditSalesEnabled(GetStoreNo()))
                 return Json(new { success=false },JsonRequestBehavior.AllowGet);
             q=(q??"").Trim();
-            if(q.Length<2 || q.Length>100) return Json(new { success=false },JsonRequestBehavior.AllowGet);
-            var rows=db.Database.SqlQuery<CreditCustomerRow>("SELECT TOP (50) a.Id,a.Code,a.NameEn,a.NameAr,p.PaymentDays"+CreditCustomerSql+
-                " AND (CHARINDEX(@q,a.Code)>0 OR CHARINDEX(@q,a.NameEn)>0 OR CHARINDEX(@q,a.NameAr)>0) ORDER BY a.Code,a.Id",
-                new SqlParameter("@store",GetStoreNo()),new SqlParameter("@q",q)).ToList();
+            if(q.Length<1 || q.Length>100) return Json(new { success=false },JsonRequestBehavior.AllowGet);
+            field=(field??"").Trim().ToLowerInvariant();
+            if(field!="number" && field!="mobile" && field!="name") field="all";
+            var rows=db.Database.SqlQuery<CreditCustomerRow>("SELECT TOP (50) a.Id,a.Code,h.CustomerName AS NameEn,h.CustomerName AS NameAr,p.PaymentDays,h.Custno AS CustomerNo,h.MobileNo"+CreditCustomerSql+
+                " AND ((@field IN ('number','all') AND CHARINDEX(@q,CONVERT(nvarchar(20),h.Custno))>0) OR (@field IN ('number','mobile','all') AND CHARINDEX(@q,h.MobileNo)>0) OR (@field IN ('name','all') AND CHARINDEX(@q,h.CustomerName)>0)) ORDER BY CASE WHEN CONVERT(nvarchar(20),h.Custno)=@q OR h.MobileNo=@q OR h.CustomerName=@q THEN 0 ELSE 1 END,h.Custno,a.Id",
+                new SqlParameter("@store",GetStoreNo()),new SqlParameter("@q",q),new SqlParameter("@field",field)).ToList();
+            Response.Cache.SetNoStore();
             return Json(new { success=true, rows },JsonRequestBehavior.AllowGet);
         }
 
@@ -705,7 +822,7 @@ namespace POS.Controllers
         {
             if (Session["UserName"]==null || accountId<=0 || !ModuleAccess.Has(HttpContext,PosModule.TouchPos) || !CreditSalesEnabled(GetStoreNo()))
                 return Json(new { success=false },JsonRequestBehavior.AllowGet);
-            var customer=db.Database.SqlQuery<CreditCustomerRow>("SELECT a.Id,a.Code,a.NameEn,a.NameAr,p.PaymentDays"+CreditCustomerSql+" AND a.Id=@account",
+            var customer=db.Database.SqlQuery<CreditCustomerRow>("SELECT a.Id,a.Code,h.CustomerName AS NameEn,h.CustomerName AS NameAr,p.PaymentDays,h.Custno AS CustomerNo,h.MobileNo"+CreditCustomerSql+" AND a.Id=@account",
                 new SqlParameter("@store",GetStoreNo()),new SqlParameter("@account",accountId)).SingleOrDefault();
             if(customer==null) return Json(new { success=false },JsonRequestBehavior.AllowGet);
             var status=db.Database.SqlQuery<CreditStatusRow>(@"SELECT x.* FROM (SELECT TOP (1) id FROM dbo.POS_AppCompany WHERE Store_Code=@store ORDER BY id) c CROSS APPLY dbo.fn_ARCreditStatus(c.id,@account,@date) x",
@@ -1018,7 +1135,7 @@ namespace POS.Controllers
 
             if (isCredit)
             {
-                // Do not use the shareholder customer number namespace.
+                // Ignore client-supplied customer identity; resolve the linked POS customer inside the credit-sale transaction.
                 custCode=0; custName=""; mobileNo=""; custBalance=0;
             }
             else if (custCode > 0 || !string.IsNullOrWhiteSpace(mobileNo))
@@ -1096,11 +1213,19 @@ namespace POS.Controllers
                     db.Database.CommandTimeout = 90;
                     if (isCredit)
                     {
-                        var customer=db.Database.SqlQuery<CreditCustomerRow>("SELECT a.Id,a.Code,a.NameEn,a.NameAr,p.PaymentDays"+CreditCustomerSql+" AND a.Id=@account",
+                        // Same lock order as posting: inventory first, then accounting company.
+                        db.Database.ExecuteSqlCommand("EXEC dbo.usp_InventoryBegin;");
+                        var lockResult=db.Database.SqlQuery<int>(@"DECLARE @c int=(SELECT TOP (1) id FROM dbo.POS_AppCompany WHERE Store_Code=@store ORDER BY id), @r int;
+                            DECLARE @resource nvarchar(255)=CONCAT(N'Accounts:',@c);
+                            EXEC @r=sys.sp_getapplock @Resource=@resource,@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=5000;
+                            SELECT @r;",new SqlParameter("@store",storeNo)).Single();
+                        if(lockResult<0) return Json(new {success=false,message="Customer accounting is busy. Please retry."});
+                        var customer=db.Database.SqlQuery<CreditCustomerRow>("SELECT a.Id,a.Code,h.CustomerName AS NameEn,h.CustomerName AS NameAr,p.PaymentDays,h.Custno AS CustomerNo,h.MobileNo"+CreditCustomerSql+" AND a.Id=@account",
                             new SqlParameter("@store",storeNo),new SqlParameter("@account",formdata.CreditAccountId)).SingleOrDefault();
                         if(customer==null) return Json(new {success=false,message="Select a registered active credit customer."});
                         custName=IsArabicLanguage()?customer.NameAr:customer.NameEn;
                         if(string.IsNullOrWhiteSpace(custName)) custName=customer.Code;
+                        custCode=customer.CustomerNo; mobileNo=customer.MobileNo; custBalance=0;
                     }
 
                     // Keep the duplicate check and invoice insert in the same transaction.
@@ -1118,7 +1243,7 @@ namespace POS.Controllers
 
                     //string stockError = db.Database.SqlQuery<string>(@"SELECT TOP 1 'Not Enough Stock for Item ' + T.ItemCode + '. Available: ' + CONVERT(varchar(30),CAST(ISNULL(S.AvailableQty,0) AS decimal(18,3))) + ', Required: ' + CONVERT(varchar(30),CAST(T.RequiredQty AS decimal(18,3))) FROM (SELECT LTRIM(RTRIM(ISNULL(Ds_BarCode,''))) ItemCode,ISNULL(UOM_ID,0) UomId,SUM(ABS(CAST(ISNULL(Ds_Qty,0) AS decimal(18,3)))) RequiredQty FROM dbo.POS_TempDayTran WHERE LTRIM(RTRIM(ISNULL(Store_No,'')))=@StoreNo AND ISNULL(Ds_PosNo,0)=@PosNo AND ISNULL(Ds_Rate,0)>=0 GROUP BY LTRIM(RTRIM(ISNULL(Ds_BarCode,''))),ISNULL(UOM_ID,0)) T OUTER APPLY (SELECT SUM(CAST(ISNULL(StockQty,0) AS decimal(18,3))) AvailableQty FROM dbo.POS_Stock WHERE LTRIM(RTRIM(ISNULL(Store_Code,'')))=@StoreNo AND LTRIM(RTRIM(ISNULL(ItemCode,'')))=T.ItemCode AND ISNULL(uomid,0)=T.UomId) S WHERE EXISTS (SELECT 1 FROM dbo.POS_AppSetup WHERE LTRIM(RTRIM(ISNULL(store_code,'')))=@StoreNo AND ISNULL(PosNo,0)=@PosNo AND UPPER(LTRIM(RTRIM(ISNULL(Stock,''))))='Y') AND ISNULL(S.AvailableQty,0)<T.RequiredQty", new SqlParameter("@StoreNo", storeNo.Trim()), new SqlParameter("@PosNo", posNo)).FirstOrDefault();
 
-                    db.Database.ExecuteSqlCommand("EXEC dbo.usp_InventoryBegin;");
+                    if (!isCredit) db.Database.ExecuteSqlCommand("EXEC dbo.usp_InventoryBegin;");
 
                     string stockError = db.Database.SqlQuery<string>(@"
 ;WITH Cart AS
@@ -1479,7 +1604,7 @@ new SqlParameter("@PosNo", posNo));
                         new SqlParameter("@PosNo", posNo)
                     );
 
-                    if (custCode != 0)
+                    if (!isCredit && custCode != 0)
                     {
                         decimal shareAmount =
                             custBalance + grandTotal;
@@ -1522,16 +1647,16 @@ new SqlParameter("@PosNo", posNo));
                             db.Database.ExecuteSqlCommand(@"
                         UPDATE POS_ShareHolder
                            SET Purchaseamt = @Amt,
-                               CustomerName =
+                               CustomerName = CASE WHEN EXISTS(SELECT 1 FROM dbo.ACC_CustomerLedger m WHERE m.CustomerId=POS_ShareHolder.id) THEN CustomerName ELSE
                                    COALESCE(
                                        NULLIF(@CustomerName, ''),
                                        CustomerName
-                                   ),
-                               MobileNo =
+                                   ) END,
+                               MobileNo = CASE WHEN EXISTS(SELECT 1 FROM dbo.ACC_CustomerLedger m WHERE m.CustomerId=POS_ShareHolder.id) THEN MobileNo ELSE
                                    COALESCE(
                                        NULLIF(@MobileNo, ''),
                                        MobileNo
-                                   )
+                                   ) END
                          WHERE Custno = @CustNo",
                                 new SqlParameter("@Amt", shareAmount),
                                 new SqlParameter(

@@ -27,9 +27,33 @@
 <style>
     #productGrid{scroll-behavior:auto}
     .payment-box.link-payments{grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:6px}
+    .payment-box.link-payments.has-credit{grid-template-columns:repeat(5,minmax(0,1fr))!important}
+    .payment-box.link-payments.has-credit .payment-btn{gap:2px!important;padding:0 2px!important;font-size:clamp(10px,1.1vw,14px)!important;white-space:normal;min-width:0}
+    .payment-box.link-payments.has-credit .payment-btn .pay-icon{font-size:clamp(9px,1vw,13px)!important;white-space:nowrap}
+    .payment-box.link-payments.has-credit .payment-btn .select-dot{flex:0 0 auto;width:12px;height:12px;margin-inline-start:1px!important;margin-left:0!important}
+    .payment-box.link-payments.has-credit .payment-btn.split .pay-icon{white-space:normal}
+    .payment-box.link-payments.has-credit{container-type:inline-size}
+    @@container (max-width: 430px){
+        .payment-box.link-payments.has-credit .payment-btn .pay-icon{display:none}
+        .payment-box.link-payments.has-credit .payment-btn{font-size:11px!important;overflow-wrap:anywhere}
+        .payment-box.link-payments.has-credit .payment-btn .select-dot{width:10px;height:10px}
+    }
     .payment-box.link-payments .pay-now-btn{grid-column:1 / -1!important;width:100%}
     .link-payments .payment-btn,.link-payments .pay-now-btn{font-size:14px;padding:6px 4px;min-width:0}
     .link-payments .payment-btn.link{background:#2563eb}
+    .link-payments .payment-btn.credit{background:#b45309}
+    #creditTerms:empty,#creditStatus:empty{display:none}
+    #creditStatus:not(.alert){display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+    #creditTerms:not(:empty){display:block;margin-bottom:4px}
+    .credit-stat{display:inline-flex;align-items:center;gap:4px;padding:4px 7px;border-radius:5px;font-size:12px;line-height:1.25;font-weight:600;max-width:100%;overflow-wrap:anywhere}
+    .credit-stat strong{font-weight:800;font-variant-numeric:tabular-nums}
+    .credit-stat.terms{background:#ede9fe;color:#5b21b6}
+    .credit-stat.limit{background:#dbeafe;color:#1e40af}
+    .credit-stat.exposure{background:#fef3c7;color:#92400e}
+    .credit-stat.available{background:#dcfce7;color:#166534}
+    .credit-stat.overdue{background:#fee2e2;color:#991b1b}
+    .credit-stat.info{background:#e0f2fe;color:#075985}
+    .credit-stat.warning{background:#ffedd5;color:#9a3412}
 </style>
 
 @*<input type="hidden" id="hdnLanguage" value="@(isArabic ? "arb" : "en")" />*@
@@ -132,6 +156,7 @@
         </div>
 
         <div class="customer-box">
+            <input type="hidden" id="creditAccountId" value="" />
             <div class="customer-ui-row">
                 <div class="customer-field customer-type-field">
                     <label>@T("Customer Type", "نوع العميل")</label>
@@ -167,6 +192,13 @@
                         <input id="mobile" class="customer-input" placeholder="@T("Mobile No.", "رقم الجوال")" maxlength="15" disabled />
                     </div>
                 </div>
+            </div>
+            <div id="creditCustomerPanel" style="display:none; padding-top:4px">
+                <div id="creditResultsWrap" style="display:none">
+                    <label for="creditCustomerResults">@T("Select matching customer", "اختر العميل المطابق")</label>
+                    <select id="creditCustomerResults" class="form-control" data-no-dropdown-search><option value="">@T("Select customer", "اختر العميل")</option></select>
+                </div>
+                <small id="creditTerms"></small><div id="creditStatus" role="status" aria-live="polite" style="overflow-wrap:anywhere"></div>
             </div>
         </div>
 
@@ -212,7 +244,7 @@
             <div class="total-payable"><span>@T("Total Payable", "المبلغ المستحق")</span><strong><span id="grandTotal">0.000</span> @currency</strong></div>
         </div>
 
-        <div class="payment-box link-payments">
+        <div class="payment-box link-payments @(ViewBag.CreditSalesEnabled == true ? "has-credit" : "")">
             <button type="button" class="payment-btn cash active" data-payment="1">
                 <span class="pay-icon">💵</span>
                 <span>@T("Cash", "نقدي")</span>
@@ -238,18 +270,11 @@
             </button>
             @if (ViewBag.CreditSalesEnabled == true)
             {
-                <button type="button" class="payment-btn link" data-payment="5">
+                <button type="button" class="payment-btn credit" data-payment="5">
+                    <span class="pay-icon" aria-hidden="true">🧾</span>
                     <span>@T("Credit", "آجل")</span><span class="select-dot"></span>
                 </button>
-                <div id="creditCustomerPanel" style="display:none;grid-column:1 / -1">
-                    <label for="creditSearch">@T("Credit customer (search code or name)", "عميل آجل (بحث بالرمز أو الاسم)")</label>
-                    <div style="display:flex;gap:6px;flex-wrap:wrap">
-                        <input id="creditSearch" type="text" maxlength="100" class="form-control" style="flex:1;min-width:0" />
-                        <button id="creditFind" type="button" class="btn btn-default">@T("Search", "بحث")</button>
-                    </div>
-                    <select id="creditAccountId" class="form-control"><option value="">@T("Select customer", "اختر العميل")</option></select>
-                    <small id="creditTerms"></small><div id="creditStatus" role="status" aria-live="polite" style="overflow-wrap:anywhere"></div>
-                </div>
+
             }
             <button type="button" class="pay-now-btn">
                 <span class="pay-icon">🖨</span>
@@ -802,6 +827,7 @@
     }
 
     function bindCustomerNo(value) {
+        if (selectedPaymentType === 5) { lookupCreditCustomer(value, 'number'); return; }
         value = onlyDigits(value);
         if (!value) return;
 
@@ -811,6 +837,7 @@
             dataType: 'json',
             data: { custNo: value },
             success: function (data) {
+                if (selectedPaymentType === 5) return;
                 if (data && data.found) {
                     $('#customerNo').val(data.Customerno || value);
                     $('#customerName').val(data.Customername || '');
@@ -826,6 +853,7 @@
                 }
             },
             error: function () {
+                if (selectedPaymentType === 5) return;
                 $('#customerName').val('');
                 $('#mobile').val('');
                 $('#txtCustBalance').val('0.000');
@@ -1073,6 +1101,9 @@
     }
 
     if (fullDiscountSale) {
+        if(selectedPaymentType===5 && !Number($('#creditAccountId').val())) {
+            alert(@Html.Raw(System.Web.Helpers.Json.Encode(T("Select a registered customer or choose Cash for a fully discounted invoice.", "اختر عميلاً مسجلاً أو اختر النقد للفاتورة المخصومة بالكامل.")))); return;
+        }
         isCash = true;
         isCard = false;
         isSplit = false;
@@ -1405,7 +1436,10 @@
             invoiceDiscountMode = 'A';
             $('#deliveryCharges').val('0.000');
 
+            selectedPaymentType = 1;
+            resetCreditCustomer(true);
             $('#customerType')
+                .prop('disabled',false)
                 .val('walkin')
                 .trigger('change');
 
@@ -1421,7 +1455,7 @@
             */
             selectedPaymentType = 1;
             selectedPaymentText = 'Cash';
-            $('#creditCustomerPanel').hide(); $('#creditSearch').val(''); $('#creditAccountId').val(''); $('#creditTerms').text(''); $('#creditStatus').text('');
+            $('#creditCustomerPanel').hide(); resetCreditCustomer(false);
 
             $('.payment-btn')
                 .removeClass('active');
@@ -1748,8 +1782,78 @@ $(document).on('input', '#searchInput', function () {
 
 
 
+    let creditLookupSequence=0;
+    let creditMatches=[];
+    let selectedCreditCustomer=null;
+    let creditLookupTimer=null;
+    let creditAlertTimer=null;
+
+    function resetCreditCustomer(clearFields) {
+        creditLookupSequence++;
+        clearTimeout(creditLookupTimer); creditLookupTimer=null;
+        creditMatches=[]; selectedCreditCustomer=null;
+        $('#creditAccountId').val('');
+        $('#creditCustomerResults').find('option:not(:first)').remove();
+        $('#creditCustomerResults').val(''); $('#creditResultsWrap').hide();
+        clearTimeout(creditAlertTimer); creditAlertTimer=null;
+        $('#creditTerms').text('');
+        $('#creditStatus').removeClass('alert alert-danger py-2 mb-0 mt-2').text('');
+        if(clearFields) { $('#customerNo,#customerName,#mobile').val(''); $('#txtCustBalance').val('0.000'); }
+    }
+
+    function applyCreditCustomer(r) {
+        if(selectedPaymentType!==5 || !r) return;
+        resetCreditCustomer(false);
+        selectedCreditCustomer=r;
+        $('#customerNo').val(String(r.CustomerNo));
+        $('#customerName').val(r.NameEn || r.NameAr || '');
+        $('#mobile').val(r.MobileNo || '');
+        $('#txtCustBalance').val('0.000');
+        $('#creditAccountId').val(String(r.Id)).attr('data-days',r.PaymentDays).trigger('change');
+    }
+
+    function lookupCreditCustomer(value, field, focusAfterSelect) {
+        if(selectedPaymentType!==5) return;
+        clearTimeout(creditLookupTimer); creditLookupTimer=null;
+        var q=String(value||'').trim();
+        if(selectedCreditCustomer && (field==='name' ? q===String(selectedCreditCustomer.NameEn||selectedCreditCustomer.NameAr||'') : field==='mobile' ? q===String(selectedCreditCustomer.MobileNo||'') : q===String(selectedCreditCustomer.CustomerNo))) { if(focusAfterSelect) $('#searchInput').focus().select(); return; }
+        resetCreditCustomer(false);
+        if(!q) return;
+        var sequence=creditLookupSequence;
+        $('#creditStatus').text(@Html.Raw(System.Web.Helpers.Json.Encode(T("Searching customers...", "جارٍ البحث عن العملاء..."))));
+        $.getJSON('@Url.Action("SearchCreditCustomers", "Sales")',{q:q,field:field}).done(function(res){
+            if(selectedPaymentType!==5 || sequence!==creditLookupSequence) return;
+            if(!res || !res.success || !res.rows || !res.rows.length) {
+                $('#creditStatus').addClass('alert alert-danger py-2 mb-0 mt-2').text(@Html.Raw(System.Web.Helpers.Json.Encode(T("No registered credit customer found. Create the customer in Accounts first.", "لم يتم العثور على عميل آجل مسجل. أنشئ العميل في الحسابات أولاً."))));
+                clearTimeout(creditAlertTimer);
+                creditAlertTimer=setTimeout(function(){
+                    if(sequence===creditLookupSequence) {
+                        $('#creditStatus').removeClass('alert alert-danger py-2 mb-0 mt-2').text('');
+                    }
+                    creditAlertTimer=null;
+                }, 4000);
+                return;
+            }
+            creditMatches=res.rows;
+            var exact=creditMatches.filter(function(r){ return field==='name' ? String(r.NameEn||'').toLowerCase()===q.toLowerCase() : field==='mobile' ? String(r.MobileNo||'')===q : String(r.CustomerNo)===q || String(r.MobileNo||'')===q; });
+            if(exact.length===1) { applyCreditCustomer(exact[0]); if(focusAfterSelect) $('#searchInput').focus().select(); return; }
+            var select=$('#creditCustomerResults');
+            $.each(creditMatches,function(_,r){ $('<option>').val(r.Id).text(r.CustomerNo+' - '+(r.NameEn||r.NameAr)+' - '+(r.MobileNo||'')).appendTo(select); });
+            $('#creditResultsWrap').show();
+            if(focusAfterSelect) select.focus();
+            $('#creditStatus').text(@Html.Raw(System.Web.Helpers.Json.Encode(T("Select a matching customer above.", "اختر العميل المطابق أعلاه."))));
+        }).fail(function(){ if(selectedPaymentType===5 && sequence===creditLookupSequence) $('#creditStatus').text(@Html.Raw(System.Web.Helpers.Json.Encode(T("Customer lookup failed. Try again.", "تعذر البحث عن العميل. حاول مرة أخرى.")))); });
+    }
+    function creditField(element) { return element.id==='customerName'?'name':element.id==='mobile'?'mobile':'number'; }
+
+    $(document).on('change', '#creditCustomerResults', function(){
+        var id=Number($(this).val());
+        var r=creditMatches.filter(function(x){return Number(x.Id)===id;})[0];
+        if(r) { applyCreditCustomer(r); $('#searchInput').focus().select(); }
+    });
     $(document).on('change', '#customerType', function () {
-        let isCustomer = $(this).val() === 'customer';
+        let isCustomer = selectedPaymentType===5 || $(this).val() === 'customer';
+        if(selectedPaymentType===5) $(this).val('customer');
         $('#customerNo,#customerName,#mobile').prop('disabled', !isCustomer);
         $('.customer-optional-pill').toggleClass('disabled-pill', !isCustomer);
         if (!isCustomer) {
@@ -1761,39 +1865,45 @@ $(document).on('input', '#searchInput', function () {
         }
     });
 
-    $(document).on('input', '#customerNo,#mobile', function () {
-        let clean = onlyDigits($(this).val());
-        $(this).val(clean);
+    $(document).on('input', '#customerNo,#mobile,#customerName', function () {
+        if(this.id!=='customerName') $(this).val(onlyDigits($(this).val()));
+        if(selectedPaymentType!==5) return;
+        var field=creditField(this), value=$(this).val();
+        resetCreditCustomer(false);
+        // Do not leave a previously selected customer's identity in another field.
+        $('#customerNo,#customerName,#mobile').not(this).val('');
+        if(String(value).trim()) creditLookupTimer=setTimeout(function(){lookupCreditCustomer(value,field);},300);
     });
 
-    $(document).on('keydown', '#customerNo,#mobile', function (e) {
-        if (e.which === 13) {
+    $(document).on('keydown', '#customerNo,#mobile,#customerName', function (e) {
+        if (e.which === 13 && (selectedPaymentType===5 || this.id!=='customerName')) {
             e.preventDefault();
-            bindCustomerNo($(this).val());
+            if(selectedPaymentType===5) lookupCreditCustomer($(this).val(),creditField(this),true);
+            else bindCustomerNo($(this).val());
         }
     });
 
-    $(document).on('blur', '#customerNo,#mobile', function () {
-        if ($(this).val()) bindCustomerNo($(this).val());
+    $(document).on('blur', '#customerNo,#mobile,#customerName', function () {
+        if(!$(this).val()) return;
+        if(selectedPaymentType===5) {
+            // Avoid a second asynchronous lookup when the user is picking an existing result.
+            if(!selectedCreditCustomer && !creditMatches.length && creditLookupTimer!==null) {
+                clearTimeout(creditLookupTimer); creditLookupTimer=null;
+                lookupCreditCustomer($(this).val(),creditField(this));
+            }
+        } else if(this.id!=='customerName') bindCustomerNo($(this).val());
     });
 
-        $(document).on('click', '#creditFind', function () {
-            var q=$('#creditSearch').val().trim(), select=$('#creditAccountId');
-            select.find('option:not(:first)').remove(); select.val(''); $('#creditTerms').text(''); $('#creditStatus').text('');
-            if(q.length<2) return;
-            $.getJSON('@Url.Action("SearchCreditCustomers", "Sales")',{q:q}).done(function(res){
-                if(!res || !res.success || $('#creditSearch').val().trim()!==q) return;
-                $.each(res.rows,function(_,r){
-                    var name=@(isArabic ? "true" : "false") ? r.NameAr : r.NameEn;
-                    $('<option>').val(r.Id).text(r.Code+' - '+(name||r.NameEn||r.NameAr)).attr('data-days',r.PaymentDays).appendTo(select);
-                });
-            });
-        });
-        $(document).on('input','#creditSearch',function(){ $('#creditAccountId').find('option:not(:first)').remove(); $('#creditAccountId').val(''); $('#creditTerms').text(''); $('#creditStatus').text(''); });
-        $(document).on('keydown','#creditSearch',function(e){ if(e.which===13){e.preventDefault();$('#creditFind').click();} });
+        function appendCreditStat(box, style, label, value) {
+            var chip=$('<span>').addClass('credit-stat '+style);
+            $('<span>').text(label).appendTo(chip);
+            if(value!==undefined) $('<strong>').text(value).appendTo(chip);
+            box.append(chip);
+        }
         $(document).on('change','#creditAccountId',function(){
-            var days=$(this).find(':selected').attr('data-days');
-            $('#creditTerms').text(days===undefined?'':@Html.Raw(System.Web.Helpers.Json.Encode(T("Payment terms (days): ", "مدة السداد (أيام): "))) + days);
+            var days=$(this).attr('data-days');
+            var terms=$('#creditTerms').empty();
+            if(days!==undefined && days!=='') appendCreditStat(terms,'terms',@Html.Raw(System.Web.Helpers.Json.Encode(T("Payment terms (days):", "مدة السداد (أيام):"))),days);
             var account=Number($(this).val()), box=$('#creditStatus');
             box.text('');
             if(!account) return;
@@ -1802,11 +1912,14 @@ $(document).on('input', '#searchInput', function () {
                 if(Number($('#creditAccountId').val())!==account) return;
                 if(!res || !res.success || !res.status){box.text(@Html.Raw(System.Web.Helpers.Json.Encode(T("Credit status unavailable. Server will validate on save.", "حالة الائتمان غير متاحة. سيتم التحقق عند الحفظ."))));return;}
                 var x=res.status, f=function(v){return Number(v).toFixed(3);};
-                var msg=@Html.Raw(System.Web.Helpers.Json.Encode(T("Limit: ", "الحد: ")))+f(x.CreditLimit)+' | '+@Html.Raw(System.Web.Helpers.Json.Encode(T("Exposure: ", "المبالغ المستحقة: ")))+f(x.Exposure)+' | '+@Html.Raw(System.Web.Helpers.Json.Encode(T("Available: ", "المتاح: ")))+f(x.AvailableCredit)+' | '+@Html.Raw(System.Web.Helpers.Json.Encode(T("Overdue: ", "المتأخر: ")))+f(x.Overdue)+' KWD';
-                if(!x.EnforceCreditLimit) msg+=' | '+@Html.Raw(System.Web.Helpers.Json.Encode(T("Limit not enforced", "الحد غير مفعل")));
-                if(x.EnforceCreditLimit && Number(x.AvailableCredit)<=0) msg+=' | '+@Html.Raw(System.Web.Helpers.Json.Encode(T("No credit available", "لا يوجد ائتمان متاح")));
-                if(Number(x.Overdue)>0) msg+=' | '+(x.BlockOverdueCreditSales?@Html.Raw(System.Web.Helpers.Json.Encode(T("Overdue: credit blocked", "متأخر: البيع الآجل محظور"))):@Html.Raw(System.Web.Helpers.Json.Encode(T("Overdue warning", "تنبيه تأخر السداد"))));
-                box.text(msg);
+                box.empty();
+                appendCreditStat(box,'limit',@Html.Raw(System.Web.Helpers.Json.Encode(T("Limit:", "الحد:"))),f(x.CreditLimit));
+                appendCreditStat(box,'exposure',@Html.Raw(System.Web.Helpers.Json.Encode(T("Exposure:", "المبالغ المستحقة:"))),f(x.Exposure));
+                appendCreditStat(box,'available',@Html.Raw(System.Web.Helpers.Json.Encode(T("Available:", "المتاح:"))),f(x.AvailableCredit));
+                appendCreditStat(box,'overdue',@Html.Raw(System.Web.Helpers.Json.Encode(T("Overdue:", "المتأخر:"))),f(x.Overdue)+' KWD');
+                if(!x.EnforceCreditLimit) appendCreditStat(box,'info',@Html.Raw(System.Web.Helpers.Json.Encode(T("Limit not enforced", "الحد غير مفعل"))));
+                if(x.EnforceCreditLimit && Number(x.AvailableCredit)<=0) appendCreditStat(box,'overdue',@Html.Raw(System.Web.Helpers.Json.Encode(T("No credit available", "لا يوجد ائتمان متاح"))));
+                if(Number(x.Overdue)>0) appendCreditStat(box,x.BlockOverdueCreditSales?'overdue':'warning',x.BlockOverdueCreditSales?@Html.Raw(System.Web.Helpers.Json.Encode(T("Overdue: credit blocked", "متأخر: البيع الآجل محظور"))):@Html.Raw(System.Web.Helpers.Json.Encode(T("Overdue warning", "تنبيه تأخر السداد"))));
             }).fail(function(){if(Number($('#creditAccountId').val())===account) box.text(@Html.Raw(System.Web.Helpers.Json.Encode(T("Credit status unavailable. Server will validate on save.", "حالة الائتمان غير متاحة. سيتم التحقق عند الحفظ."))));});
         });
         $(document).on('click', '.payment-btn', function () {
@@ -1814,9 +1927,29 @@ $(document).on('input', '#searchInput', function () {
             $('.payment-btn').removeClass('active');
             $(this).addClass('active');
 
+            var previousPaymentType=selectedPaymentType, previousCredit=selectedCreditCustomer;
+            var previousCustomerType=$('#customerType').val(), previousNo=$('#customerNo').val(), previousMobile=$('#mobile').val(), previousName=$('#customerName').val();
             selectedPaymentType =
                 parseInt($(this).data('payment'), 10);
 
+            if(previousPaymentType!==selectedPaymentType && selectedPaymentType===5) {
+                resetCreditCustomer(true);
+                $('#customerType').prop('disabled',true).val('customer').trigger('change');
+                if(previousCustomerType==='customer') {
+                    if(previousNo) { $('#customerNo').val(previousNo); lookupCreditCustomer(previousNo,'number'); }
+                    else if(previousMobile) { $('#mobile').val(previousMobile); lookupCreditCustomer(previousMobile,'mobile'); }
+                    else if(previousName) { $('#customerName').val(previousName); lookupCreditCustomer(previousName,'name'); }
+                }
+            } else if(previousPaymentType===5 && selectedPaymentType!==5) {
+                resetCreditCustomer(true);
+                $('#customerType').prop('disabled',false).val(previousCredit?'customer':'walkin').trigger('change');
+                if(previousCredit) {
+                    $('#customerNo').val(previousCredit.CustomerNo);
+                    $('#customerName').val(previousCredit.NameEn||previousCredit.NameAr||'');
+                    $('#mobile').val(previousCredit.MobileNo||'');
+                    bindCustomerNo(String(previousCredit.CustomerNo));
+                }
+            }
             $('#creditCustomerPanel').toggle(selectedPaymentType === 5);
             selectedPaymentText =
                 selectedPaymentType === 5 ? 'Credit' : selectedPaymentType === 2

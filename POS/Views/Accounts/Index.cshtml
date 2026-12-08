@@ -262,6 +262,10 @@
         {
             <div class="alert alert-success" role="status">@message(TempData["AccountingSuccess"])</div>
         }
+        @if (ViewData["UnlinkedCustomerCount"] != null && Convert.ToInt32(ViewData["UnlinkedCustomerCount"]) > 0)
+        {
+            <p class="alert alert-warning">@tr("Unlinked legacy customer registrations require review. Existing credit invoices remain in reports; unlinked ledger-only registrations are excluded from customer totals and new customer transactions. All journal history remains in General Ledger.", "تتطلب تسجيلات العملاء القديمة غير المرتبطة مراجعة. تبقى الفواتير الآجلة في التقارير؛ تستبعد الحسابات غير المرتبطة دون فواتير من إجماليات العملاء والمعاملات الجديدة. تبقى جميع القيود في دفتر الأستاذ العام.")</p>
+        }
         @if (!companyId.HasValue)
         {
             <p class="alert alert-info">Set up this store in POS Manage ? Company Info to open its accounts.</p>

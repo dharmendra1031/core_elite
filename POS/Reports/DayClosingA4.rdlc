@@ -2807,7 +2807,7 @@
             <Top>6.15cm</Top>
             <Left>0cm</Left>
             <Height>1.67cm</Height>
-            <Width>28.70006cm</Width>
+            <Width>28.70002cm</Width>
             <ZIndex>31</ZIndex>
             <Style />
           </Tablix>
@@ -2850,6 +2850,8 @@
     </ReportParameter>
     <ReportParameter Name="CompanyPhone">
       <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <AllowBlank>true</AllowBlank>
       <Prompt>CompanyPhone</Prompt>
     </ReportParameter>
     <ReportParameter Name="ReportDate">

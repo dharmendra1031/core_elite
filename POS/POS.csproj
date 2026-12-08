@@ -230,8 +230,10 @@
     <Compile Include="Services\ProfessionalReportHeader.cs" />
     <Compile Include="Controllers\ReportController.PaymentWise.cs" />
     <Compile Include="Models\PaymentWiseReportViewModel.cs" />
+    <Content Include="Reports\DayClosingA4.rdlc">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </Content>
     <Content Include="Views\Report\PaymentWiseReport.cshtml" />
-    <Content Include="Reports\DayClosingA4.rdlc" />
     <Content Include="Reports\PaymentWiseSummary.rdlc" />
     <Content Include="Reports\PaymentWiseDetail.rdlc" />
     <Compile Include="Controllers\ReportController.ItemSelling.cs" />
@@ -1365,9 +1367,6 @@
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </EmbeddedResource>
     <EmbeddedResource Include="Reports\Cashdrawer.rdlc">
-      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-    </EmbeddedResource>
-    <EmbeddedResource Include="Reports\DayClosingA4.rdlc">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </EmbeddedResource>
     <EmbeddedResource Include="Reports\DayClosingReceipt80mm.rdlc">
