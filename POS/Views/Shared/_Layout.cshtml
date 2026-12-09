@@ -385,6 +385,7 @@
                                     <a class="dropdown-item" href="@Url.Action("DayClosingReceipt", "Report")">@(isArabic ? "تقرير الإغلاق اليومي" : "Day Closing Report")</a>
                                     <a class="dropdown-item" href="@Url.Action("PaymentWiseReport", "Report")">@(isArabic ? "تقرير طرق الدفع" : "Payment Wise Report")</a>
                                     <a class="dropdown-item" href="@Url.Action("ItemSellingReport", "Report")">@(isArabic ? "تقرير مبيعات الأصناف" : "Item Selling Report")</a>
+                                    <a class="dropdown-item" href="@Url.Action("VegetableItemSellingReport", "Report")">@(isArabic ? "تقرير مبيعات أصناف الميزان" : "Vegetable item selling report")</a>
                                     <a class="dropdown-item" href="@Url.Action("ItemWisePurchaseReport", "Report")">@(isArabic ? "تقرير المشتريات حسب الصنف" : "Item wise Purchase Report")</a>
                                     <a class="dropdown-item" href="@Url.Action("ProfitReport", "Report")">@(isArabic ? "تقرير الأرباح" : "Profit Report")</a>
                                     <a class="dropdown-item" href="@Url.Action("PurchaseSaleReport", "Report")">
@@ -411,6 +412,9 @@
                                     </a>
                                     <a class="dropdown-item d-none" href="@Url.Action("ScaleItemReport", "Report")">
                                         @POS.Localization.Content.ScaleItemReport
+                                    </a>
+                                    <a class="dropdown-item" href="@Url.Action("PrintAllItemsList", "Report")" target="_blank" rel="noopener">
+                                        @(isArabic ? "طباعة قائمة جميع الأصناف" : "Print all Items List")
                                     </a>
                                     <a class="dropdown-item" href="@Url.Action("WholeStockReport", "Report")">
                                         Whole Stock Report

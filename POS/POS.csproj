@@ -238,6 +238,8 @@
     <Content Include="Reports\PaymentWiseDetail.rdlc" />
     <Compile Include="Controllers\ReportController.ItemSelling.cs" />
     <Compile Include="Controllers\ReportController.ItemWisePurchase.cs" />
+    <Compile Include="Controllers\ReportController.VegetableItemSelling.cs" />
+    <Compile Include="Controllers\ReportController.PrintAllItemsList.cs" />
     <Compile Include="Controllers\EcommerceStockController.cs" />
     <Compile Include="Controllers\ReportController.Profit.cs" />
     <Compile Include="Models\ProfitReportViewModel.cs" />
@@ -248,10 +250,17 @@
     <Compile Include="Models\ItemWisePurchaseReportViewModel.cs" />
     <Content Include="Views\Report\ItemWisePurchaseReport.cshtml" />
     <Content Include="CustomJs\ItemWisePurchaseReport.js" />
+    <Content Include="Reports\VegetableItemSellingReport.rdlc">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Reports\PrintAllItemsList.rdlc">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </Content>
     <Content Include="Reports\ItemWisePurchaseReport.rdlc">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </Content>
     <Compile Include="Models\ItemSellingReportViewModel.cs" />
+    <Content Include="Views\Report\VegetableItemSellingReport.cshtml" />
     <Content Include="Views\Report\ItemSellingReport.cshtml" />
     <Content Include="Reports\TopSellingItems.rdlc">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
