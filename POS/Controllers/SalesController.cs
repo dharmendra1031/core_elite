@@ -765,6 +765,9 @@ namespace POS.Controllers
 
         private bool CreditSalesEnabled(string storeNo)
         {
+            // Credit invoices require an Accounts receivable entry.
+            if (POS.Services.PausedAccountsPosting.IsPaused) return false;
+
             if (db.Database.SqlQuery<int>("SELECT CASE WHEN COL_LENGTH(N'dbo.ACC_SalesPostingSetup',N'CreditSalesEnabled') IS NULL OR COL_LENGTH(N'dbo.ACC_CustomerLedger',N'CustomerId') IS NULL THEN 0 ELSE 1 END").Single()==0) return false;
             return db.Database.SqlQuery<int>(@"SELECT COUNT(*) FROM dbo.ACC_SalesPostingSetup s
                 WHERE s.CompanyId=(SELECT TOP (1) id FROM dbo.POS_AppCompany WHERE Store_Code=@store ORDER BY id)
@@ -1678,19 +1681,21 @@ AND UPPER(LTRIM(RTRIM(Stock)))='Y') THEN 1 ELSE 0 END;
 EXEC dbo.usp_InventoryAssertChanged @Enforce=@Enforce;",
 new SqlParameter("@StoreNo", storeNo.Trim()),
 new SqlParameter("@PosNo", posNo));
-                    if (isCredit)
-                        db.Database.ExecuteSqlCommand(
-                            "EXEC dbo.usp_PostPosSalesAccounting @StoreCode, @PosNo, @InvoiceNo, @IsReturn, @CreditAccountId=@CreditAccountId;",
-                            new SqlParameter("@StoreCode",storeNo),new SqlParameter("@PosNo",posNo),
-                            new SqlParameter("@InvoiceNo",invoiceNo),new SqlParameter("@IsReturn",false),
-                            new SqlParameter("@CreditAccountId",formdata.CreditAccountId));
-                    else
-                    db.Database.ExecuteSqlCommand(
-                        "EXEC dbo.usp_PostPosSalesAccounting @StoreCode, @PosNo, @InvoiceNo, @IsReturn;",
-                        new SqlParameter("@StoreCode", storeNo),
-                        new SqlParameter("@PosNo", posNo),
-                        new SqlParameter("@InvoiceNo", invoiceNo),
-                        new SqlParameter("@IsReturn", false));
+                    POS.Services.PausedAccountsPosting.AssignSalesFinancialYear(db, storeNo, posNo, invoiceNo);
+                    // Automatic Accounts posting is temporarily paused.
+                    // if (isCredit)
+                    // db.Database.ExecuteSqlCommand(
+                    // "EXEC dbo.usp_PostPosSalesAccounting @StoreCode, @PosNo, @InvoiceNo, @IsReturn, @CreditAccountId=@CreditAccountId;",
+                    // new SqlParameter("@StoreCode",storeNo),new SqlParameter("@PosNo",posNo),
+                    // new SqlParameter("@InvoiceNo",invoiceNo),new SqlParameter("@IsReturn",false),
+                    // new SqlParameter("@CreditAccountId",formdata.CreditAccountId));
+                    // else
+                    // db.Database.ExecuteSqlCommand(
+                    // "EXEC dbo.usp_PostPosSalesAccounting @StoreCode, @PosNo, @InvoiceNo, @IsReturn;",
+                    // new SqlParameter("@StoreCode", storeNo),
+                    // new SqlParameter("@PosNo", posNo),
+                    // new SqlParameter("@InvoiceNo", invoiceNo),
+                    // new SqlParameter("@IsReturn", false));
                     tran.Commit();
 
                     //try

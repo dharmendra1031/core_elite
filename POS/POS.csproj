@@ -216,6 +216,10 @@
     <Compile Include="App_Start\BundleConfig.cs" />
     <Compile Include="App_Start\FilterConfig.cs" />
     <Compile Include="Services\ModuleAccess.cs" />
+    <Compile Include="Services\PausedAccountsPosting.cs" />
+    <Content Include="Database\PauseInventoryAccountsPosting.sql" />
+    <Compile Include="Services\ActiveUserSession.cs" />
+    <Content Include="Database\AddActiveUserSessions.sql" />
     <Compile Include="Services\StorePackingSql.cs" />
     <Compile Include="Services\BulkItemWorkbook.cs" />
     <Compile Include="App_Start\IdentityConfig.cs" />

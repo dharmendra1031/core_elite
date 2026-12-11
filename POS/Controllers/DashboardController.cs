@@ -1222,12 +1222,14 @@ DECLARE @Enforce bit=CASE WHEN EXISTS(SELECT 1 FROM dbo.POS_AppSetup
 WHERE store_code=@Store AND PosNo=@Pos AND UPPER(LTRIM(RTRIM(ISNULL(Stock,N''))))=N'Y') THEN 1 ELSE 0 END;
 EXEC dbo.usp_InventoryAssertChanged @Enforce=@Enforce;",
 new SqlParameter("@Store", formdata.Store_No), new SqlParameter("@Pos", formdata.Ds_PosNo));
-                    db.Database.ExecuteSqlCommand(
-                        "EXEC dbo.usp_PostPosSalesAccounting @StoreCode, @PosNo, @InvoiceNo, @IsReturn, @CashIncludesChange=1;",
-                        new SqlParameter("@StoreCode", formdata.Store_No),
-                        new SqlParameter("@PosNo", formdata.Ds_PosNo),
-                        new SqlParameter("@InvoiceNo", formdata.Ds_InvoiceNo),
-                        new SqlParameter("@IsReturn", formdata.Ds_Total < 0));
+                    POS.Services.PausedAccountsPosting.AssignSalesFinancialYear(db, formdata.Store_No, formdata.Ds_PosNo, formdata.Ds_InvoiceNo);
+                    // Automatic Accounts posting is temporarily paused.
+                    // db.Database.ExecuteSqlCommand(
+                    // "EXEC dbo.usp_PostPosSalesAccounting @StoreCode, @PosNo, @InvoiceNo, @IsReturn, @CashIncludesChange=1;",
+                    // new SqlParameter("@StoreCode", formdata.Store_No),
+                    // new SqlParameter("@PosNo", formdata.Ds_PosNo),
+                    // new SqlParameter("@InvoiceNo", formdata.Ds_InvoiceNo),
+                    // new SqlParameter("@IsReturn", formdata.Ds_Total < 0));
                     transaction.Commit();
                 }
                 catch (Exception ex)

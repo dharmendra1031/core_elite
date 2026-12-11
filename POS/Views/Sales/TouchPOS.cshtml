@@ -2046,8 +2046,9 @@ $(document).on('input', '#searchInput', function () {
                 $('#splitCardRow').hide();
                 $('#split-card-amount').val('0.000');
 
-                $('#net-payable').val(payable.toFixed(3));
-                $('#cash-amount').val('');
+                const cashDue = payable.toFixed(3);
+                $('#net-payable').val(cashDue);
+                $('#cash-amount').attr('data-skip-numeric-autoselect', '').val(cashDue);
                 $('#balance-amount').val('0.000');
 
                 $('#cashPaymentError').hide().text('');
@@ -2349,7 +2350,9 @@ $(document).on('input', '#searchInput', function () {
 
                 if (e.key === 'Enter') {
                     e.preventDefault();
-                    $('#btn-confirm-payment').trigger('click');
+                    if (!e.repeat && !(e.originalEvent && e.originalEvent.repeat)) {
+                        $('#btn-confirm-payment').trigger('click');
+                    }
                 }
             }
         );
@@ -2362,12 +2365,19 @@ $(document).on('input', '#searchInput', function () {
             }
         );
 
+        // Keep the cash input focused when a pointer activates the keypad.
+        $('#cashPaymentModal .keypad-btn').on('mousedown', function (e) {
+            if (selectedPaymentType === 1 && e.which === 1) {
+                e.preventDefault();
+            }
+        });
+
         $(document).on(
             'click',
             '#cashPaymentModal .keypad-btn',
             function () {
 
-                let key = $(this).data('key');
+                let key = this.getAttribute('data-key');
                 let action = $(this).data('action');
                 let input = $(activePaymentInput);
 
@@ -2377,11 +2387,15 @@ $(document).on('input', '#searchInput', function () {
                 }
 
                 let current = String(input.val() || '');
+                const cashOnly = selectedPaymentType === 1;
+                const field = input[0];
+                const start = cashOnly ? field.selectionStart : current.length;
+                const end = cashOnly ? field.selectionEnd : current.length;
 
                 if (
-                    current === '0.000' ||
+                    !cashOnly && (current === '0.000' ||
                     current === '0.00' ||
-                    current === '0'
+                    current === '0')
                 ) {
                     current = '';
                 }
@@ -2404,7 +2418,10 @@ $(document).on('input', '#searchInput', function () {
                 }
 
                 if (action === 'back') {
-                    input.val(current.slice(0, -1));
+                    const deleteFrom = start === end ? Math.max(start - 1, 0) : start;
+                    input.val(cashOnly
+                        ? current.slice(0, deleteFrom) + current.slice(end)
+                        : current.slice(0, -1));
 
                     if (input.attr('id') === 'split-card-amount') {
                         splitCardWasEdited = true;
@@ -2417,22 +2434,18 @@ $(document).on('input', '#searchInput', function () {
                     );
 
                     input.focus();
+                    if (cashOnly) field.setSelectionRange(deleteFrom, deleteFrom);
                     return;
                 }
 
-                key = String(key || '');
+                if (key === null || key === '') return;
 
-                if (!key) {
-                    return;
-                }
+                const before = cashOnly ? current.slice(0, start) : current;
+                const after = cashOnly ? current.slice(end) : '';
+                if (key === '.' && (before + after).includes('.')) return;
 
-                if (key === '.' && current.indexOf('.') >= 0) {
-                    return;
-                }
-
-                input.val(
-                    cleanCashValue(current + key)
-                );
+                const nextValue = cleanCashValue(before + key + after);
+                input.val(nextValue);
 
                 if (input.attr('id') === 'split-card-amount') {
                     splitCardWasEdited = true;
@@ -2445,6 +2458,10 @@ $(document).on('input', '#searchInput', function () {
                 );
 
                 input.focus();
+                if (cashOnly) {
+                    const caret = Math.min(before.length + key.length, nextValue.length);
+                    field.setSelectionRange(caret, caret);
+                }
             }
         );
 
@@ -2564,6 +2581,11 @@ $(document).on('input', '#searchInput', function () {
 
         $('#cashPaymentModal').on('shown.bs.modal', function () {
 
+            if (selectedPaymentType === 1) {
+                $('#cash-amount').focus().select();
+                return;
+            }
+
             setTimeout(function () {
                 $(paymentModalFocusTarget)
                     .focus()
@@ -2573,7 +2595,7 @@ $(document).on('input', '#searchInput', function () {
 
         $('#cashPaymentModal').on('hidden.bs.modal', function () {
 
-            $('#cash-amount').val('');
+            $('#cash-amount').removeAttr('data-skip-numeric-autoselect').val('');
             $('#split-card-amount').val('0.000');
             $('#balance-amount').val('0.000');
 

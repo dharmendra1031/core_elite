@@ -738,7 +738,7 @@ $(document).on("click", ".btnGenerateBarcode", function () {
             if (response.success) {
                 var rowNo = (row.index() + 1).toString().padStart(3, '0');
                 var barcode = response.code + rowNo;
-                barcodeTextbox.val(barcode);
+                barcodeTextbox.val(barcode).data('generatedBarcode', barcode);
             }
             else {
                 alert(response.message);

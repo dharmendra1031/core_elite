@@ -600,7 +600,8 @@ ORDER BY ItemName, Packing, p.UnitID, Barcode;";
                             reader.Close();
                             if (result.success)
                             {
-                                PostTransferAccounting(con, transaction, result.voucherID, transType, userName);
+                                // Automatic Accounts posting is temporarily paused.
+                                // PostTransferAccounting(con, transaction, result.voucherID, transType, userName);
                                 transaction.Commit();
                             }
                             return Json(result);
@@ -682,11 +683,12 @@ ORDER BY ItemName, Packing, p.UnitID, Barcode;";
                                 voucherNo = Convert.ToInt32(reader["VoucherNo"]),
                                 message = Convert.ToString(reader["Message"])
                             };
-                            int voucherId = result.success ? Convert.ToInt32(reader["VoucherID"]) : 0;
+                            // int voucherId = result.success ? Convert.ToInt32(reader["VoucherID"]) : 0;
                             reader.Close();
                             if (result.success)
                             {
-                                PostTransferAccounting(con, transaction, voucherId, "CANCEL", userName, DateTime.Today);
+                                // Automatic Accounts posting is temporarily paused.
+                                // PostTransferAccounting(con, transaction, voucherId, "CANCEL", userName, DateTime.Today);
                                 transaction.Commit();
                             }
                             return Json(result);

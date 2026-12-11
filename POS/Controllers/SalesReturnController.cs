@@ -653,12 +653,14 @@ WHERE LTRIM(RTRIM(store_code)) = @StoreCode
                     );
 
                     db.Database.ExecuteSqlCommand("EXEC dbo.usp_InventoryAssertChanged @Enforce=0;");
-                    db.Database.ExecuteSqlCommand(
-                        "EXEC dbo.usp_PostPosSalesAccounting @StoreCode, @PosNo, @InvoiceNo, @IsReturn;",
-                        new SqlParameter("@StoreCode", resolvedStoreCode),
-                        new SqlParameter("@PosNo", returnPosNo),
-                        new SqlParameter("@InvoiceNo", returnInvoiceNo),
-                        new SqlParameter("@IsReturn", true));
+                    POS.Services.PausedAccountsPosting.AssignSalesFinancialYear(db, resolvedStoreCode, returnPosNo, returnInvoiceNo);
+                    // Automatic Accounts posting is temporarily paused.
+                    // db.Database.ExecuteSqlCommand(
+                    // "EXEC dbo.usp_PostPosSalesAccounting @StoreCode, @PosNo, @InvoiceNo, @IsReturn;",
+                    // new SqlParameter("@StoreCode", resolvedStoreCode),
+                    // new SqlParameter("@PosNo", returnPosNo),
+                    // new SqlParameter("@InvoiceNo", returnInvoiceNo),
+                    // new SqlParameter("@IsReturn", true));
                     transaction.Commit();
 
                     return Json(new

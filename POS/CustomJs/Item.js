@@ -287,6 +287,13 @@ $('#Submit').click(async function (e) {
    
 
     var obj = new FormData($('#Itemform')[0]);
+    obj.set('ItemCodePreview', $('#Item_BarCode').data('preview') || '');
+    $('#Itemform .barcode').each(function () {
+        var generatedBarcode = $(this).data('generatedBarcode');
+        if (generatedBarcode && this.value === generatedBarcode) {
+            obj.append('GeneratedPackingBarcodes', generatedBarcode);
+        }
+    });
     var image = document.getElementById('file1').files[0];
     var saveButton = $(this);
     saveButton.prop('disabled', true);
@@ -320,6 +327,7 @@ $('#Submit').click(async function (e) {
 
                 swal({
                     title: response.message || "Saved Successfully",
+                    text: response.itemCode || '',
                     icon: "success",
                     timer: 2000
                 });
@@ -409,7 +417,7 @@ function ItemBlank() {
     $("#Item_CountryId").val('');
     $("#Item_Product_NameArb").val('');
     $('#ItemID').val('');
-    $('#Item_BarCode').prop('readonly', false);
+    $('#Item_BarCode').prop('readonly', false).removeData('preview');
 
     $('#GroupDropdownBtn').removeClass('disabled').css({
         'pointer-events': 'auto',
@@ -432,7 +440,7 @@ function ItemBlank() {
     $('#Item_ddnGroup').prop('selectedIndex', 0);
     $('#Item_SubGroupName').prop('selectedIndex', 0);
     $("#imagePreviewLiscence").attr('src', '/Images/default.png');
-    $(".barcode").val('');
+    $(".barcode").val('').removeData('generatedBarcode');
     $(".packing").val('');
     $(".cost").val('');
     $(".price").val('');
@@ -1041,7 +1049,7 @@ function generateItemCode() {
         { groupCode: groupCode, subGroupCode: subGroupCode },
         function (res) {
             if (res.success) {
-                $("#Item_BarCode").val(res.code);
+                $("#Item_BarCode").val(res.code).data('preview', res.code);
             }
         });
 }

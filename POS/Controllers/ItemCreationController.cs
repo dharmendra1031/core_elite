@@ -216,6 +216,7 @@ IF @LockResult<0 THROW 56402, 'Inventory is busy. Retry item save.', 1;");
                             ? "اختر دولة صالحة أو اترك حقل الدولة فارغاً." : "Select a valid country or leave Country blank." });
                     }
 
+                    bool isNewItem = model.IsEditMode != "true";
                     var eng = (model.Item.Product_NameEng ?? "").Trim().ToLower();
                     var arb = (model.Item.Product_NameArb ?? "").Trim().ToLower();
 
@@ -227,7 +228,7 @@ IF @LockResult<0 THROW 56402, 'Inventory is busy. Retry item save.', 1;");
                                 (x.Product_NameArb ?? "").Trim().ToLower()
                             }
                             .Any(name => name == eng || name == arb)
-                            && x.BarCode != model.Item.BarCode)
+                            && (isNewItem || x.BarCode != model.Item.BarCode))
                         .FirstOrDefault();
 
                     if (duplicate != null)
@@ -312,15 +313,38 @@ IF @LockResult<0 THROW 56402, 'Inventory is busy. Retry item save.', 1;");
 
                     // In bulk mode a blank item code uses the same existing generator,
                     // after resolving the subgroup and acquiring the inventory lock.
-                    if (bulkCreate && string.IsNullOrWhiteSpace(model.Item.BarCode))
+                    string submittedCode = model.Item.BarCode;
+                    bool allocateCode = isNewItem && (string.IsNullOrWhiteSpace(submittedCode) ||
+                        (!bulkCreate && string.Equals(submittedCode, model.ItemCodePreview, StringComparison.Ordinal)));
+
+                    if (allocateCode)
                     {
-                        model.Item.BarCode = NextItemCode(selectedGroupCode, selectedSubGroup.SubGroupCode.Value);
-                        string newCode = model.Item.BarCode;
-                        if (newCode.Length > 20 || db.POS_ITEM.Any(x => x.Product_No == newCode || x.BarCode == newCode))
+                        string finalCode;
+                        do
                         {
-                            transaction.Rollback();
-                            return Json(new { success = false, message = "Generated product number conflicts with an existing item. Supply a unique item code." });
+                            int number = db.Database.SqlQuery<int>(@"UPDATE dbo.POS_ItemCodeCounter
+SET LastNumber = LastNumber + 1
+OUTPUT inserted.LastNumber
+WHERE Id = 1 AND LastNumber < 9999;").SingleOrDefault();
+                            if (number == 0)
+                                throw new InvalidOperationException("The automatic item code range is exhausted.");
+
+                            finalCode = FormatItemCode(selectedGroupCode, selectedSubGroup.SubGroupCode.Value, number);
                         }
+                        while (db.POS_ITEM.Any(x => x.Product_No == finalCode || x.BarCode == finalCode));
+
+                        model.Item.BarCode = finalCode;
+                    }
+                    else if (isNewItem)
+                    {
+                        string itemCode = model.Item.BarCode;
+                        if (db.POS_ITEM.Any(x => x.Product_No == itemCode || x.BarCode == itemCode))
+                            throw new InvalidOperationException("This item code is already in use. Enter a unique item code and save again.");
+
+                        db.Database.ExecuteSqlCommand(@"UPDATE dbo.POS_ItemCodeCounter
+SET LastNumber = TRY_CONVERT(int, RIGHT(@code, 4))
+WHERE Id = 1 AND LastNumber < TRY_CONVERT(int, RIGHT(@code, 4));",
+                            new SqlParameter("@code", itemCode));
                     }
 
                     model.Item.Product_Group = selectedGroupCode.ToString();
@@ -400,8 +424,18 @@ IF @LockResult<0 THROW 56402, 'Inventory is busy. Retry item save.', 1;");
 
                     if (model.PackingList != null)
                     {
-                        foreach (var p in model.PackingList.Where(x => x.UnitID > 0))
+                        var generatedBarcodes = new HashSet<string>(model.GeneratedPackingBarcodes ?? new string[0],
+                            StringComparer.Ordinal);
+                        for (int index = 0; index < model.PackingList.Count; index++)
                         {
+                            var p = model.PackingList[index];
+                            if (p == null || p.UnitID <= 0)
+                                continue;
+
+                            string packingSuffix = (index + 1).ToString("D3");
+                            if (allocateCode && !bulkCreate && generatedBarcodes.Contains(p.BarCode))
+                                p.BarCode = existingItem.BarCode + packingSuffix;
+
                             p.Product_No = existingItem.BarCode;
                             p.CostAvg = p.CostLast = p.Cost;
                             p.SaleAvg = p.SaleLast = p.Price;
@@ -428,6 +462,7 @@ new SqlParameter("@Product_No", SqlDbType.NVarChar, 100)
                     return Json(new
                     {
                         success = true,
+                        itemCode = isNewItem ? existingItem.Product_No : null,
                         message = model.IsEditMode == "true"
                             ? "Item updated successfully"
                             : "Item saved successfully"
@@ -748,6 +783,16 @@ WHERE p.Product_No=@product AND NULLIF(LTRIM(RTRIM(p.BarCode)), N'') IS NOT NULL
 IF EXISTS (SELECT 1 FROM #CurrentStorePacking GROUP BY StoreCode, BarCode, UnitID HAVING COUNT(*) > 1)
     THROW 56512, 'A barcode and unit combination occurs more than once in the packing grid.', 1;
 
+IF EXISTS (
+    SELECT 1 FROM #CurrentStorePacking currentPacking
+    JOIN dbo.POS_ItemPackingStore target
+      ON target.StoreCode = currentPacking.StoreCode
+     AND target.BarCode = currentPacking.BarCode
+     AND target.UnitID = currentPacking.UnitID
+    WHERE target.ItemId <> @id
+)
+    THROW 56533, 'A packing barcode and unit is already assigned to another item in a selected store.', 1;
+
 DELETE target FROM dbo.POS_ItemPackingStore target
 WHERE target.ItemId=@id AND NOT EXISTS (
     SELECT 1 FROM #CurrentStorePacking currentPacking
@@ -996,16 +1041,17 @@ DROP TABLE #CurrentStorePacking;",
         }
         private string NextItemCode(int g, int sg)
         {
-            string prefix = g.ToString("000") + sg.ToString("000");
-            int nextNumber = 1;
-            var result = db.Database.SqlQuery<int?>(
-                "SELECT MAX(CAST(RIGHT(BarCode, 4) AS INT)) FROM POS_ITEM WHERE ISNUMERIC(RIGHT(BarCode,4)) = 1"
-            ).FirstOrDefault();
-            if (result.HasValue)
-            {
-                nextNumber = result.Value + 1;
-            }
-            return prefix + nextNumber.ToString("D4");
+            int lastNumber = db.Database.SqlQuery<int>(
+                "SELECT LastNumber FROM dbo.POS_ItemCodeCounter WHERE Id = 1").Single();
+            if (lastNumber >= 9999)
+                throw new InvalidOperationException("The automatic item code range is exhausted.");
+
+            return FormatItemCode(g, sg, lastNumber + 1);
+        }
+
+        private static string FormatItemCode(int groupCode, int subGroupCode, int number)
+        {
+            return groupCode.ToString("000") + subGroupCode.ToString("000") + number.ToString("D4");
         }
 
         [HttpGet]
