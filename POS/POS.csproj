@@ -228,6 +228,14 @@
     <Compile Include="Controllers\AccountController.cs" />
     <Compile Include="Controllers\ActivationController.cs" />
     <Compile Include="Controllers\DashboardController.cs" />
+    <Compile Include="Controllers\DashboardController.TouchXReading.cs" />
+    <Content Include="Views\Dashboard\TouchXReading.cshtml" />
+    <Content Include="Reports\TouchXReading.rdlc">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Reports\TouchZReading.rdlc">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </Content>
     <Compile Include="Controllers\BusinessDashboardController.cs" />
     <Compile Include="Controllers\ReportController.DayClosingReceipt.cs" />
     <Compile Include="Services\CompanyBranding.cs" />
@@ -291,10 +299,15 @@
     <Compile Include="Controllers\PurchaseReturnController.cs" />
     <Compile Include="Controllers\ReportController.cs" />
     <Compile Include="Controllers\SalesController.cs" />
+    <Compile Include="Controllers\SalesController.CustomerPayments.cs" />
+    <Content Include="Database\AddPosCustomerPayments.sql" />
+    <Content Include="Views\Sales\CustomerPayments.cshtml" />
     <Compile Include="Controllers\SalesReturnController.cs" />
     <Compile Include="Controllers\StockReportController.cs" />
     <Compile Include="Controllers\SubgruopController.cs" />
     <Compile Include="Controllers\SupplierController.cs" />
+    <Compile Include="Controllers\CustomerController.cs" />
+    <Content Include="Views\Customer\Index.cshtml" />
     <Compile Include="Controllers\UserController.cs" />
     <Compile Include="Controllers\UserRolesController.cs" />
     <Compile Include="Global.asax.cs">

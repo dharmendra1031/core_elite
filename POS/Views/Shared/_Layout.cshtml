@@ -305,6 +305,10 @@
                                     }
                                     <a class="dropdown-item" href="@Url.Action("Index", "SalesReturn")">@POS.Localization.Content.SalesReturn</a>
                                     <a class="dropdown-item" href="@Url.Action("Index", "InvoiceReprint")">@POS.Localization.Content.RePrintInvoice</a>
+                                    @if (POS.Services.ModuleAccess.Has(Context, POS.Services.PosModule.TouchPos))
+                                    {
+                                        <a class="dropdown-item" href="@Url.Action("CustomerPayments", "Sales")">@(isArabic ? "مدفوعات العملاء" : "Customer Payments")</a>
+                                    }
                                 </div>
                             </li>
                         }
@@ -318,6 +322,7 @@
                                     <a class="dropdown-item" href="@Url.Action("Index", "Group")">@POS.Localization.Content.AddGroup</a>
                                     <a class="dropdown-item" href="@Url.Action("Index", "Subgruop")">@POS.Localization.Content.AddSubgroup</a>
                                     <a class="dropdown-item" href="@Url.Action("Index", "Supplier")">@POS.Localization.Content.Supplier</a>
+                                    <a class="dropdown-item" href="@Url.Action("Index", "Customer")">@(isArabic ? "إضافة عميل" : "Add Customer")</a>
                                     <a class="dropdown-item" href="@Url.Action("Index", "ItemCreation")">@POS.Localization.Content.AddItem</a>
                                     <a class="dropdown-item" href="@Url.Action("Bulk", "ItemCreation")">@(isArabic ? "رفع الأصناف من Excel" : "Bulk Item Creation")</a>
                                     <a class="dropdown-item" href="@Url.Action("Index", "StoreItemPrices")">@(isArabic ? "أسعار الأصناف حسب المخزن" : "Store Item Prices")</a>
@@ -383,6 +388,13 @@
                                 <a class="nav-link dropdown-toggle text-white" href="#" id="ReportsDropdown" role="button" data-toggle="dropdown" aria-expanded="false">@POS.Localization.Content.Reports</a>
                                 <div class="dropdown-menu m-0" aria-labelledby="ReportsDropdown">
                                     <a class="dropdown-item" href="@Url.Action("DayClosingReceipt", "Report")">@(isArabic ? "تقرير الإغلاق اليومي" : "Day Closing Report")</a>
+                                    @if (string.Equals(Convert.ToString(ViewContext.RouteData.Values["controller"]), "Sales", StringComparison.OrdinalIgnoreCase) &&
+                                         string.Equals(Convert.ToString(ViewContext.RouteData.Values["action"]), "TouchPOS", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        <a class="dropdown-item" href="#XReadingModal" data-toggle="modal" data-target="#XReadingModal">@(isArabic ? "قراءة X" : "X-Reading")</a>
+                                        <a class="dropdown-item" href="#ZReadingModal" data-toggle="modal" data-target="#ZReadingModal">@(isArabic ? "قراءة Z" : "Z-Reading")</a>
+                                        <a class="dropdown-item" href="#ZReprintModal" data-toggle="modal" data-target="#ZReprintModal">@(isArabic ? "إعادة طباعة Z" : "Reprint Z-Reading")</a>
+                                    }
                                     <a class="dropdown-item" href="@Url.Action("PaymentWiseReport", "Report")">@(isArabic ? "تقرير طرق الدفع" : "Payment Wise Report")</a>
                                     <a class="dropdown-item" href="@Url.Action("ItemSellingReport", "Report")">@(isArabic ? "تقرير مبيعات الأصناف" : "Item Selling Report")</a>
                                     <a class="dropdown-item" href="@Url.Action("VegetableItemSellingReport", "Report")">@(isArabic ? "تقرير مبيعات أصناف الميزان" : "Vegetable item selling report")</a>
@@ -507,11 +519,254 @@
         </div>
     }
 
+    @if (POS.Services.ModuleAccess.Has(Context, POS.Services.PosModule.Reports))
+    {
+        <div class="modal fade" id="XReadingModal" tabindex="-1" role="dialog" aria-labelledby="XReadingModalTitle" aria-hidden="true" style="z-index:1070;">
+            <div class="modal-dialog modal-dialog-centered" role="document">
+                <div class="modal-content">
+                    <div class="modal-header text-white" style="background:#427b90;">
+                        <h5 class="modal-title" id="XReadingModalTitle">@(isArabic ? "قراءة X" : "X-Reading")</h5>
+                        <button type="button" class="close text-white" data-dismiss="modal" aria-label="@(isArabic ? "إغلاق" : "Close")"><span aria-hidden="true">&times;</span></button>
+                    </div>
+                    @using (Html.BeginForm("TouchXReading", "Dashboard", FormMethod.Post, new { id = "XReadingModalForm" }))
+                    {
+                        @Html.AntiForgeryToken()
+                        <div class="modal-body">
+                            <div id="XReadingModalError" class="alert alert-danger d-none" role="alert"></div>
+                            <label for="XReadingModalPassword">@(isArabic ? "كلمة مرور X" : "X password")</label>
+                            <input id="XReadingModalPassword" name="password" type="password" class="form-control" autocomplete="off" maxlength="100" required />
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-secondary" data-dismiss="modal">@(isArabic ? "إلغاء" : "Cancel")</button>
+                            <button type="submit" class="btn btn-success"><span class="material-icons" style="font-size:18px;vertical-align:middle;">print</span> @(isArabic ? "طباعة" : "Print X-Reading")</button>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+        <div class="modal fade" id="ZReadingModal" tabindex="-1" role="dialog" aria-labelledby="ZReadingModalTitle" aria-hidden="true" style="z-index:1070;">
+            <div class="modal-dialog modal-dialog-centered" role="document">
+                <div class="modal-content">
+                    <div class="modal-header text-white" style="background:#427b90;">
+                        <h5 class="modal-title" id="ZReadingModalTitle">@(isArabic ? "قراءة Z" : "Z-Reading")</h5>
+                        <button type="button" class="close text-white" data-dismiss="modal" aria-label="@(isArabic ? "إغلاق" : "Close")"><span aria-hidden="true">&times;</span></button>
+                    </div>
+                    @using (Html.BeginForm("TouchZReading", "Dashboard", FormMethod.Post, new { id = "ZReadingModalForm" }))
+                    {
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="shift" id="ZReadingShift" />
+                        <div class="modal-body">
+                            <p>@(isArabic ? "سيتم إغلاق الوردية الحالية بعد التأكيد." : "This will close the current shift and start the next shift.")</p>
+                            <div id="ZReadingModalError" class="alert alert-danger d-none" role="alert"></div>
+                            <label for="ZReadingModalPassword">@(isArabic ? "كلمة مرور Z" : "Z password")</label>
+                            <input id="ZReadingModalPassword" name="password" type="password" class="form-control" autocomplete="off" maxlength="100" required />
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-secondary" data-dismiss="modal">@(isArabic ? "إلغاء" : "Cancel")</button>
+                            <button type="submit" class="btn btn-success"><span class="material-icons" style="font-size:18px;vertical-align:middle;">print</span> @(isArabic ? "طباعة" : "Print Z-Reading")</button>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+        <div class="modal fade" id="ZReprintModal" tabindex="-1" role="dialog" aria-labelledby="ZReprintModalTitle" aria-hidden="true" style="z-index:1070;">
+            <div class="modal-dialog modal-dialog-centered" role="document">
+                <div class="modal-content">
+                    <div class="modal-header text-white" style="background:#427b90;">
+                        <h5 class="modal-title" id="ZReprintModalTitle">@(isArabic ? "إعادة طباعة Z" : "Reprint Z-Reading")</h5>
+                        <button type="button" class="close text-white" data-dismiss="modal" aria-label="@(isArabic ? "إغلاق" : "Close")"><span aria-hidden="true">&times;</span></button>
+                    </div>
+                    @using (Html.BeginForm("TouchZReading", "Dashboard", FormMethod.Post, new { id = "ZReprintModalForm" }))
+                    {
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="reprint" value="true" />
+                        <div class="modal-body">
+                            <label for="ZReprintShift">@(isArabic ? "رقم الوردية المغلقة" : "Closed shift number")</label><input type="number" min="1" step="1" required name="shift" id="ZReprintShift" class="form-control mb-2" />
+                            <div id="ZReprintModalError" class="alert alert-danger d-none" role="alert"></div>
+                            <label for="ZReprintModalPassword">@(isArabic ? "كلمة مرور Z" : "Z password")</label>
+                            <input id="ZReprintModalPassword" name="password" type="password" class="form-control" autocomplete="off" maxlength="100" required />
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-secondary" data-dismiss="modal">@(isArabic ? "إلغاء" : "Cancel")</button>
+                            <button type="submit" class="btn btn-success"><span class="material-icons" style="font-size:18px;vertical-align:middle;">print</span> @(isArabic ? "طباعة" : "Print Z-Reading")</button>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+
     @Scripts.Render("~/bundles/jquery")
     @*@Scripts.Render("~/bundles/bootstrap")*@
     <script src="~/Scripts/bootstrap.bundle.min.js"></script>  <!-- bundle includes Popper -->
     <script src="@(Url.Content("~/CustomJs/InvoicePrintPreview.js") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/CustomJs/InvoicePrintPreview.js")).Ticks)"></script>
     <script src="~/Scripts/bootstrap-datepicker.js"></script>
+    <script>
+        (function () {
+            var modal = $('#XReadingModal');
+            if (!modal.length) return;
+            var form = $('#XReadingModalForm');
+            var password = $('#XReadingModalPassword');
+            var error = $('#XReadingModalError');
+            var busy = false;
+            var arabic = document.documentElement.lang === 'ar';
+            var genericError = arabic ? 'تعذرت طباعة التقرير. يرجى المحاولة مرة أخرى.' : 'X-Reading could not be printed. Please try again.';
+            function setBusy(value) {
+                busy = value;
+                form.find('button').prop('disabled', value);
+                modal.find('.close').prop('disabled', value);
+                password.prop('readonly', value);
+            }
+            function reset() { password.val(''); error.addClass('d-none').text(''); }
+            modal.on('show.bs.modal', reset);
+            modal.on('shown.bs.modal', function () { password.trigger('focus'); });
+            modal.on('hide.bs.modal', function (event) { if (busy) event.preventDefault(); });
+            modal.on('hidden.bs.modal', reset);
+            form.on('submit', function (event) {
+                event.preventDefault();
+                if (busy) return;
+                if (!window.InvoicePrintPreview || !window.InvoicePrintPreview.printBlob) {
+                    error.text(genericError).removeClass('d-none'); return;
+                }
+                var body = new FormData(this);
+                error.addClass('d-none').text('');
+                setBusy(true);
+                fetch(this.action, {
+                    method: 'POST', credentials: 'same-origin', body: body,
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' }
+                }).then(function (response) {
+                    var type = (response.headers.get('Content-Type') || '').toLowerCase();
+                    if (response.ok && type.indexOf('application/pdf') >= 0) return response.blob();
+                    if (type.indexOf('application/json') >= 0) {
+                        return response.json().then(function (data) { throw new Error((data && data.message) || genericError); });
+                    }
+                    throw new Error(genericError);
+                }).then(function (blob) {
+                    setBusy(false);
+                    modal.one('hidden.bs.modal', function () { window.InvoicePrintPreview.printBlob(blob); });
+                    modal.modal('hide');
+                }).catch(function (failure) {
+                    setBusy(false);
+                    error.text(failure.message || genericError).removeClass('d-none');
+                    password.val('').trigger('focus');
+                });
+            });
+        })();
+    </script>
+    <script>
+        (function () {
+            var modal = $('#ZReadingModal');
+            if (!modal.length) return;
+            var form = $('#ZReadingModalForm');
+            var password = $('#ZReadingModalPassword');
+            var error = $('#ZReadingModalError');
+            var busy = false;
+            var arabic = document.documentElement.lang === 'ar';
+            var genericError = arabic ? 'تعذرت طباعة التقرير. يرجى المحاولة مرة أخرى.' : 'Z-Reading response failed. Refresh the POS and check the shift before retrying; use Reprint if closed.';
+            function setBusy(value) {
+                busy = value;
+                form.find('button').prop('disabled', value);
+                modal.find('.close').prop('disabled', value);
+                password.prop('readonly', value);
+            }
+            function reset() { password.val(''); error.addClass('d-none').text(''); }
+            modal.on('show.bs.modal', function () { reset(); $('#ZReadingShift').val($('#shift').text().trim()); });
+            modal.on('shown.bs.modal', function () { password.trigger('focus'); });
+            modal.on('hide.bs.modal', function (event) { if (busy) event.preventDefault(); });
+            modal.on('hidden.bs.modal', reset);
+            form.on('submit', function (event) {
+                event.preventDefault();
+                if (busy) return;
+                if (Number($('#saleItemCount').text()) > 0) {
+                    error.text(arabic ? 'أكمل الفاتورة الحالية أولاً.' : 'Complete or clear the current invoice before closing the shift.').removeClass('d-none'); return;
+                }
+                if (!window.InvoicePrintPreview || !window.InvoicePrintPreview.printBlob) {
+                    error.text(genericError).removeClass('d-none'); return;
+                }
+                var body = new FormData(this);
+                error.addClass('d-none').text('');
+                setBusy(true);
+                fetch(this.action, {
+                    method: 'POST', credentials: 'same-origin', body: body,
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' }
+                }).then(function (response) {
+                    var type = (response.headers.get('Content-Type') || '').toLowerCase();
+                    if (response.ok && type.indexOf('application/pdf') >= 0) {
+                        var closed = Number(response.headers.get('X-Closed-Shift'));
+                        if (closed > 0) $('#shift, #shiftNoText').text(closed + 1);
+                        return response.blob();
+                    }
+                    if (type.indexOf('application/json') >= 0) {
+                        return response.json().then(function (data) { throw new Error((data && data.message) || genericError); });
+                    }
+                    throw new Error(genericError);
+                }).then(function (blob) {
+                    setBusy(false);
+                    $.getJSON('@Url.Action("GetTouchInfo", "Sales")', function (res) {
+                        if (res && res.shiftNo) $('#shift, #shiftNoText').text(res.shiftNo);
+                    });
+                    modal.one('hidden.bs.modal', function () { window.InvoicePrintPreview.printBlob(blob); });
+                    modal.modal('hide');
+                }).catch(function (failure) {
+                    setBusy(false);
+                    error.text(failure.message || genericError).removeClass('d-none');
+                    password.val('').trigger('focus');
+                });
+            });
+        })();
+    </script>
+    <script>
+        (function () {
+            var modal = $('#ZReprintModal');
+            if (!modal.length) return;
+            var form = $('#ZReprintModalForm');
+            var password = $('#ZReprintModalPassword');
+            var error = $('#ZReprintModalError');
+            var busy = false;
+            var arabic = document.documentElement.lang === 'ar';
+            var genericError = arabic ? 'تعذرت طباعة التقرير. يرجى المحاولة مرة أخرى.' : 'Z-Reading could not be printed. Please try again.';
+            function setBusy(value) {
+                busy = value;
+                form.find('button').prop('disabled', value);
+                modal.find('.close').prop('disabled', value);
+                password.prop('readonly', value);
+            }
+            function reset() { password.val(''); error.addClass('d-none').text(''); }
+            modal.on('show.bs.modal', function () { reset(); $('#ZReprintShift').val(Math.max(1, Number($('#shift').text().trim()) - 1)); });
+            modal.on('shown.bs.modal', function () { password.trigger('focus'); });
+            modal.on('hide.bs.modal', function (event) { if (busy) event.preventDefault(); });
+            modal.on('hidden.bs.modal', reset);
+            form.on('submit', function (event) {
+                event.preventDefault();
+                if (busy) return;
+                if (!window.InvoicePrintPreview || !window.InvoicePrintPreview.printBlob) {
+                    error.text(genericError).removeClass('d-none'); return;
+                }
+                var body = new FormData(this);
+                error.addClass('d-none').text('');
+                setBusy(true);
+                fetch(this.action, {
+                    method: 'POST', credentials: 'same-origin', body: body,
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' }
+                }).then(function (response) {
+                    var type = (response.headers.get('Content-Type') || '').toLowerCase();
+                    if (response.ok && type.indexOf('application/pdf') >= 0) return response.blob();
+                    if (type.indexOf('application/json') >= 0) {
+                        return response.json().then(function (data) { throw new Error((data && data.message) || genericError); });
+                    }
+                    throw new Error(genericError);
+                }).then(function (blob) {
+                    setBusy(false);
+                    modal.one('hidden.bs.modal', function () { window.InvoicePrintPreview.printBlob(blob); });
+                    modal.modal('hide');
+                }).catch(function (failure) {
+                    setBusy(false);
+                    error.text(failure.message || genericError).removeClass('d-none');
+                    password.val('').trigger('focus');
+                });
+            });
+        })();
+    </script>
     @RenderSection("scripts", required: false)
     <script>
         $('[data-pos-date]').each(function () {

@@ -1278,6 +1278,7 @@ $("#btnSend").click(function () {
                             }, 1000);
                         });
                         BindShiftNo();
+                        if (window.parent !== window) window.parent.postMessage({ action: 'shiftClosed' }, window.location.origin);
                     } else if (str == "Wrong Password") {
                         swal({
                             title: "Wrong Password",

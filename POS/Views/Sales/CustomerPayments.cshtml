@@ -1,0 +1,309 @@
+﻿@model POS.Controllers.SalesController.PosCreditPaymentPage
+@using System.Linq
+@{
+    ViewBag.Title = "Customer Payments";
+    var successMessage = Convert.ToString(TempData["PosPaymentMessage"]);
+    var errorMessage = Convert.ToString(TempData["PosPaymentError"]);
+    var notice = !Model.Installed ? "POS customer payments setup is required."
+        : !string.IsNullOrEmpty(errorMessage) ? errorMessage : successMessage;
+    var noticeIcon = !Model.Installed ? "warning" : !string.IsNullOrEmpty(errorMessage) ? "error" : "success";
+    var canReverse = POS.Services.ModuleAccess.IsAdministrator(Context);
+}
+
+<style>
+    .cp-page {
+        --cp-ink: #183849;
+        --cp-brand: #427b90;
+        --cp-line: #d7e3e9;
+        --cp-tint: #eff6f8;
+        color: var(--cp-ink);
+        padding: clamp(.75rem, 2vw, 1.5rem);
+    }
+    .cp-page .cp-heading { margin: 0; padding: .85rem 1.15rem; background: var(--cp-brand); color: #fff;
+        border-radius: .75rem; font-size: 1.45rem; font-weight: 700; }
+    .cp-page .cp-card { background: #fff; border: 1px solid var(--cp-line); border-radius: .75rem;
+        margin-top: .85rem; padding: 1rem; }
+    .cp-page .cp-search { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; max-width: 65rem; }
+     .cp-page .cp-search-field { flex: 1 1 12rem; position: relative; }
+    .cp-page .cp-suggestions { position: absolute; inset-inline: 0; top: calc(100% + .25rem); z-index: 20;
+        max-height: 15rem; overflow: auto; }
+    .cp-page .cp-suggestions[hidden] { display: none; }
+    .cp-page .cp-suggestions button { text-align: start; overflow-wrap: anywhere; }
+    .cp-page label { font-weight: 600; margin-bottom: .3rem; }
+    .cp-page .btn { font-weight: 600; }
+    .cp-page .cp-primary, .cp-page .cp-primary:hover, .cp-page .cp-primary:focus { background: #2f6d81; color: #fff; }
+    .cp-page .cp-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .55rem; margin: 0; }
+    .cp-page .cp-summary > div { background: var(--cp-tint); padding: .55rem .75rem; border-radius: .45rem; }
+    .cp-page .cp-summary dt { font-size: .85rem; font-weight: 600; }
+    .cp-page .cp-summary dd { font-size: 1.15rem; font-weight: 700; margin: 0; }
+    .cp-page .cp-summary .cp-due { background: #e1eef3; color: #21596b; }
+    .cp-page .cp-title { font-weight: 700; font-size: 1.1rem; margin-bottom: .65rem; }
+    .cp-page .cp-grid { border: 1px solid var(--cp-line); border-radius: .5rem; }
+    .cp-page .cp-grid .table { margin-bottom: 0; }
+    .cp-page .cp-grid th { background: var(--cp-tint); white-space: nowrap; border-top: 0; }
+    .cp-page .cp-grid td, .cp-page .cp-grid th { padding: .6rem .7rem; vertical-align: middle; }
+    .cp-page .cp-money { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .cp-page .cp-allocation { min-width: 6.5rem; max-width: 9rem; }
+    .cp-page .cp-status { display: inline-block; border-radius: 1rem; padding: .18rem .55rem;
+        font-size: .78rem; font-weight: 700; white-space: nowrap; }
+    .cp-page .cp-paid { color: #176343; background: #def2e7; }
+    .cp-page .cp-partial { color: #86540e; background: #fff0d8; }
+    .cp-page .cp-unpaid { color: #943a35; background: #fbe7e4; }
+    .cp-page .cp-footer { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; padding-top: .85rem; }
+    .cp-page .cp-actions { display: flex; flex-wrap: wrap; gap: .45rem; margin-inline-start: auto; }
+    .cp-page .cp-empty { padding: 1rem; text-align: center; background: var(--cp-tint); border-radius: .45rem; }
+    .cp-page .cp-muted { color: #4d6674; }
+</style>
+
+<main class="cp-page">
+    <h1 class="cp-heading">Customer Payments</h1>
+    @if (Model.Installed)
+    {
+        <section class="cp-card" aria-label="Customer search">
+        @using (Html.BeginForm("CustomerPayments", "Sales", FormMethod.Get, new { @class = "cp-search" }))
+        {
+            <div class="cp-search-field">
+                <label for="cpCustomerNumber">Customer No.</label>
+                <input type="search" class="form-control" id="cpCustomerNumber" name="customerNumber" value="@Model.CustomerNumber"
+                       data-customer-field="customerno" inputmode="numeric" maxlength="20" autocomplete="off"
+                       role="combobox" aria-autocomplete="list" aria-controls="cpCustomerSuggestions" aria-expanded="false" />
+            </div>
+            <div class="cp-search-field">
+                <label for="cpCustomerName">Customer Name</label>
+                <input type="search" class="form-control" id="cpCustomerName" name="customerName" value="@Model.CustomerName"
+                       data-customer-field="name" maxlength="100" autocomplete="off"
+                       role="combobox" aria-autocomplete="list" aria-controls="cpCustomerSuggestions" aria-expanded="false" />
+            </div>
+            <div class="cp-search-field">
+                <label for="cpCustomerMobile">Mobile Number</label>
+                <input type="search" class="form-control" id="cpCustomerMobile" name="mobile" value="@Model.Mobile"
+                       data-customer-field="mobile" inputmode="numeric" maxlength="20" autocomplete="off"
+                       role="combobox" aria-autocomplete="list" aria-controls="cpCustomerSuggestions" aria-expanded="false" />
+            </div>
+            <div id="cpCustomerSuggestions" class="cp-suggestions list-group shadow" role="listbox" hidden></div>
+            <button type="submit" class="btn cp-primary">Search</button>
+        }
+        @if (Model.Matches.Count > 0)
+        {
+            <div class="list-group mt-3">
+                @foreach (var match in Model.Matches)
+                {
+                    <a class="list-group-item list-group-item-action" href="@Url.Action("CustomerPayments", new { customerId = match.Id })">
+                        @match.CustomerNo · @match.NameEn · @match.MobileNo
+                    </a>
+                }
+            </div>
+        }
+        else if (Model.HasSearch)
+        {
+            <p class="cp-empty mt-3 mb-0">No matching customers found.</p>
+        }
+        </section>
+        if (Model.Customer != null)
+        {
+            var outstanding = Model.Invoices.Sum(x => x.Outstanding);
+            <section class="cp-card" aria-label="Customer balances">
+                <h2 class="cp-title mb-1">@Model.Customer.CustomerName</h2>
+                <p class="cp-muted mb-2">Customer #@Model.Customer.Custno / @Model.Customer.MobileNo</p>
+                <dl class="cp-summary">
+                    <div><dt>Invoiced</dt><dd>@(Model.Invoices.Sum(x => x.Total).ToString("N3")) KD</dd></div>
+                    <div><dt>Paid</dt><dd>@(Model.Invoices.Sum(x => x.Paid).ToString("N3")) KD</dd></div>
+                    <div class="cp-due"><dt>Outstanding</dt><dd>@outstanding.ToString("N3") KD</dd></div>
+                </dl>
+            </section>
+            <section class="cp-card" aria-label="Credit invoices">
+            <h2 class="cp-title">Credit invoices</h2>
+            @using (Html.BeginForm("SaveCustomerPayment", "Sales", FormMethod.Post, new { id = "customerPaymentForm" }))
+            {
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="customerId" value="@Model.Customer.id" />
+                <input type="hidden" name="requestId" value="@Guid.NewGuid()" />
+                <input type="hidden" name="expectedOutstanding" value="@outstanding.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)" />
+                <div class="table-responsive cp-grid">
+                    <table class="table table-sm table-striped">
+                        <thead><tr><th>Invoice</th><th>Date</th><th class="cp-money">Total</th><th class="cp-money">Paid</th><th class="cp-money">Outstanding</th><th>Status</th><th>Apply (KD)</th></tr></thead>
+                        <tbody>
+                            @if (Model.Invoices.Count == 0)
+                            {
+                                <tr><td colspan="7" class="text-center cp-muted">No credit invoices for this customer.</td></tr>
+                            }
+                            @foreach (var invoice in Model.Invoices)
+                            {
+                                var date = invoice.DateNo.ToString("00000000");
+                                <tr>
+                                    <td><strong>#@invoice.InvoiceNo</strong> <span class="cp-muted">? POS @invoice.PosNo</span></td>
+                                    <td>@(date.Substring(6,2) + "-" + date.Substring(4,2) + "-" + date.Substring(0,4))</td>
+                                    <td class="cp-money">@invoice.Total.ToString("N3")</td><td class="cp-money">@invoice.Paid.ToString("N3")</td>
+                                    <td class="cp-money"><strong>@invoice.Outstanding.ToString("N3")</strong></td>
+                                    <td><span class="cp-status @(invoice.Outstanding == 0 ? "cp-paid" : invoice.Paid > 0 ? "cp-partial" : "cp-unpaid")">
+                                        @(invoice.Outstanding == 0 ? "Paid" : invoice.Paid > 0 ? "Partially paid" : "Unpaid")
+                                    </span></td>
+                                    <td>
+                                        @if (invoice.Outstanding > 0)
+                                        {
+                                            <input type="hidden" name="invoiceIds" value="@invoice.Id" />
+                                            <input type="number" name="allocations" class="form-control form-control-sm cp-allocation" value="0" min="0" step="0.001"
+                                                   max="@invoice.Outstanding.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)"
+                                                   aria-label="Apply to invoice @invoice.InvoiceNo at POS @invoice.PosNo" />
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                if (outstanding > 0)
+                {
+                    <div class="cp-footer">
+                        <div><label for="posReceiptMethod">Method</label><select id="posReceiptMethod" name="method" class="form-control"><option>Cash</option><option>Knet</option><option>Link</option></select></div>
+                        <div><label for="posReceiptAmount">Amount (KD)</label><input id="posReceiptAmount" name="amount" class="form-control" type="number" min="0.001" step="0.001" /></div>
+                        <div class="cp-actions"><button type="submit" class="btn btn-success">Save Payment</button>
+                            <button type="submit" name="payAll" value="true" class="btn btn-outline-success"
+                                    onclick="return confirm('Record payment for the full outstanding balance?');">Pay All</button></div>
+                    </div>
+                    <p class="cp-muted small mt-2 mb-0">Payment amounts apply oldest first. Use Apply (KD) to assign amounts to specific invoices.</p>
+                }
+            }
+
+            </section>
+
+            <section class="cp-card" aria-label="Payment receipts">
+            <h2 class="cp-title">Payment receipts</h2>
+            <div class="table-responsive cp-grid">
+                <table class="table table-sm table-striped">
+                    <thead><tr><th>Receipt</th><th>Paid (UTC)</th><th>Amount (KD)</th><th>Method</th><th>Status</th>@if (canReverse) { <th>Reverse</th> }</tr></thead>
+                    <tbody>
+                        @if (Model.Receipts.Count == 0)
+                        {
+                            <tr><td colspan="@(canReverse ? 6 : 5)" class="text-center cp-muted">No payment receipts yet.</td></tr>
+                        }
+                        @foreach (var receipt in Model.Receipts)
+                        {
+                            <tr>
+                                <td>@receipt.Id</td><td>@receipt.PaidUtc.ToString("dd-MM-yyyy HH:mm")</td><td>@receipt.Amount.ToString("N3")</td><td>@receipt.Method</td>
+                                <td><span class="cp-status @(receipt.ReversedUtc.HasValue ? "cp-unpaid" : "cp-paid")">@(receipt.ReversedUtc.HasValue ? "Reversed" : "Received")</span>
+                                    @if (receipt.ReversedUtc.HasValue) { <div class="small cp-muted">@receipt.ReversalReason</div> }
+                                </td>
+                                @if (canReverse)
+                                {
+                                    <td>
+                                        @if (!receipt.ReversedUtc.HasValue)
+                                        {
+                                            using (Html.BeginForm("ReverseCustomerPayment", "Sales", FormMethod.Post, new { @class = "form-inline" }))
+                                            {
+                                                @Html.AntiForgeryToken()
+                                                <input type="hidden" name="customerId" value="@Model.Customer.id" />
+                                                <input type="hidden" name="receiptId" value="@receipt.Id" />
+                                                <input class="form-control form-control-sm mr-2" name="reason" placeholder="Reason" aria-label="Reversal reason" maxlength="200" required />
+                                                <button class="btn btn-sm btn-outline-danger" type="submit">Reverse</button>
+                                            }
+                                        }
+                                    </td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            </section>
+        }
+    }
+</main>
+
+@section scripts {
+<script src="@Url.Content("~/CustomJs/sweetalert.min.js")"></script>
+<script>
+    $(function () {
+        const notice = @Html.Raw(HttpUtility.JavaScriptStringEncode(notice, true));
+        if (notice) {
+            swal({ text: notice, icon: '@noticeIcon', buttons: false, timer: 4000 });
+        }
+
+        const list = $('#cpCustomerSuggestions');
+        const fields = $('.cp-page [data-customer-field]');
+        if (!list.length) return;
+
+        let activeInput, request, timer, rows = [], selected = -1;
+
+        function close() {
+            clearTimeout(timer);
+            if (request) request.abort();
+            request = null;
+            if (activeInput) $(activeInput).attr('aria-expanded', 'false').removeAttr('aria-activedescendant');
+            activeInput = null;
+            selected = -1;
+            rows = [];
+            list.prop('hidden', true).empty();
+        }
+
+        function openCustomer(index) {
+            const customer = rows[index];
+            if (customer) {
+                const url = new URL('@Url.Action("CustomerPayments", "Sales")', window.location.href);
+                url.searchParams.set('customerId', customer.Id);
+                window.location.assign(url.href);
+            }
+        }
+
+        fields.on('input', function () {
+            close();
+            const input = this;
+            const q = input.value.trim();
+            if (!q) return;
+            activeInput = input;
+            timer = setTimeout(function () {
+                request = $.getJSON('@Url.Action("SearchCreditCustomers", "Sales")', { q: q, field: input.dataset.customerField })
+                    .done(function (result) {
+                        if (input !== activeInput || input.value.trim() !== q) return;
+                        rows = result && result.success && Array.isArray(result.rows) ? result.rows : [];
+                        list.appendTo($(input).closest('.cp-search-field')).empty();
+                        if (!rows.length) {
+                            $('<div>', { class: 'list-group-item', role: 'status' })
+                                .text(result && result.success ? 'No matching customers.' : 'Customer lookup unavailable.')
+                                .appendTo(list);
+                        }
+                        rows.forEach(function (customer, index) {
+                            $('<button>', { id: 'cpCustomerOption' + index, type: 'button', role: 'option', tabindex: -1,
+                                'data-index': index, 'aria-selected': 'false', class: 'list-group-item list-group-item-action' })
+                                .text([customer.CustomerNo, customer.NameEn, customer.MobileNo].filter(Boolean).join(' / '))
+                                .appendTo(list);
+                        });
+                        list.prop('hidden', false);
+                        $(input).attr('aria-expanded', 'true');
+                    }).fail(function (_, status) {
+                        if (status === 'abort' || input !== activeInput) return;
+                        list.appendTo($(input).closest('.cp-search-field')).empty();
+                        $('<div>', { class: 'list-group-item', role: 'status' })
+                            .text('Customer lookup unavailable. Use Search to retry.').appendTo(list);
+                        list.prop('hidden', false);
+                        $(input).attr('aria-expanded', 'true');
+                    });
+            }, 250);
+        }).on('blur', close).on('keydown', function (event) {
+            if (activeInput !== this) return;
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                close();
+            } else if (rows.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+                event.preventDefault();
+                const direction = event.key === 'ArrowDown' ? 1 : -1;
+                selected = selected === -1 && direction < 0 ? rows.length - 1 : (selected + direction + rows.length) % rows.length;
+                const options = list.children('button');
+                options.removeClass('active').attr('aria-selected', 'false');
+                const option = options.eq(selected).addClass('active').attr('aria-selected', 'true');
+                $(this).attr('aria-activedescendant', option.attr('id'));
+                option[0].scrollIntoView({ block: 'nearest' });
+            } else if (rows.length && event.key === 'Enter') {
+                event.preventDefault();
+                openCustomer(Math.max(0, selected));
+            }
+        });
+
+        list.on('pointerdown mousedown', 'button', function (event) {
+            event.preventDefault();
+        }).on('click', 'button', function () {
+            openCustomer(Number(this.dataset.index));
+        });
+    });
+</script>
+}

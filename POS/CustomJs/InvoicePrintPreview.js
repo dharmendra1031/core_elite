@@ -87,7 +87,15 @@
         // Preserve all original fields and anti-forgery tokens. Each invoice is generated only once.
         return request(form.action, (form.method || 'POST').toUpperCase(), new FormData(form));
     }
-    window.InvoicePrintPreview = { open: open, submit: request, submitForm: submitForm, close: close };
+    // Print an already generated PDF without submitting the report a second time.
+    function printBlob(blob) {
+        var parent = parentPrinter();
+        if (parent && parent.printBlob) return parent.printBlob(blob);
+        close();
+        var job = { id: sequence, started: false }; current = job;
+        try { show({ blob: blob }, job); } catch (error) { failure(error, job); }
+    }
+    window.InvoicePrintPreview = { open: open, submit: request, submitForm: submitForm, close: close, printBlob: printBlob };
     document.addEventListener('submit', function (event) {
         var form = event.target;
         if (form.matches && form.matches('form[data-invoice-print]')) {

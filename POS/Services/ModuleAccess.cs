@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Data.SqlClient;
 using System.Linq;
@@ -78,6 +78,7 @@ namespace POS.Services
             { "Group", PosModule.MasterFiles },
             { "Subgruop", PosModule.MasterFiles },
             { "Supplier", PosModule.MasterFiles },
+            { "Customer", PosModule.MasterFiles },
             { "ItemCreation", PosModule.MasterFiles },
             { "StoreItemPrices", PosModule.MasterFiles },
             { "PriceChecker", PosModule.MasterFiles },
@@ -101,6 +102,10 @@ namespace POS.Services
                 (controller == "HOME" && action == "SAVECOMP"))
             {
                 if (ModuleAccess.IsAdministrator(http)) return;
+            }
+            else if (controller == "DASHBOARD" && (action == "TOUCHXREADING" || action == "TOUCHZREADING"))
+            {
+                if (ModuleAccess.Has(http, PosModule.Reports)) return;
             }
             else if (controller == "DASHBOARD")
             {

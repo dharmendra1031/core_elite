@@ -294,6 +294,10 @@
                                     }
                                     <a class="dropdown-item" href="@Url.Action("Index", "SalesReturn")">@POS.Localization.Content.SalesReturn</a>
                                     <a class="dropdown-item" href="@Url.Action("Index", "InvoiceReprint")">@POS.Localization.Content.RePrintInvoice</a>
+                                    @if (POS.Services.ModuleAccess.Has(Context, POS.Services.PosModule.TouchPos))
+                                    {
+                                        <a class="dropdown-item" href="@Url.Action("CustomerPayments", "Sales")">@(isArabic ? "مدفوعات العملاء" : "Customer Payments")</a>
+                                    }
                                 </div>
                             </li>
                         }
@@ -307,6 +311,7 @@
                                     <a class="dropdown-item" href="@Url.Action("Index", "Group")">@POS.Localization.Content.AddGroup</a>
                                     <a class="dropdown-item" href="@Url.Action("Index", "Subgruop")">@POS.Localization.Content.AddSubgroup</a>
                                     <a class="dropdown-item" href="@Url.Action("Index", "Supplier")">@POS.Localization.Content.Supplier</a>
+                                    <a class="dropdown-item" href="@Url.Action("Index", "Customer")">@(isArabic ? "إضافة عميل" : "Add Customer")</a>
                                     <a class="dropdown-item" href="@Url.Action("Index", "ItemCreation")">@POS.Localization.Content.AddItem</a>
                                     <a class="dropdown-item" href="@Url.Action("Bulk", "ItemCreation")">@(isArabic ? "رفع الأصناف من Excel" : "Bulk Item Creation")</a>
                                     <a class="dropdown-item" href="@Url.Action("Index", "StoreItemPrices")">@(isArabic ? "أسعار الأصناف حسب المخزن" : "Store Item Prices")</a>
@@ -371,6 +376,7 @@
                                 <a class="nav-link dropdown-toggle text-white" href="#" id="ReportsDropdown" role="button" data-toggle="dropdown" aria-expanded="false">@POS.Localization.Content.Reports</a>
                                 <div class="dropdown-menu m-0" aria-labelledby="ReportsDropdown">
                                     <a class="dropdown-item" href="@Url.Action("DayClosingReceipt", "Report")">@(isArabic ? "تقرير الإغلاق اليومي" : "Day Closing Report")</a>
+                                    <a class="dropdown-item" href="@Url.Action("TouchXReading", "Dashboard")">@(isArabic ? "قراءة X" : "X-Reading")</a>
                                     <a class="dropdown-item" href="@Url.Action("PaymentWiseReport", "Report")">@(isArabic ? "تقرير طرق الدفع" : "Payment Wise Report")</a>
                                     <a class="dropdown-item" href="@Url.Action("ItemSellingReport", "Report")">@(isArabic ? "تقرير مبيعات الأصناف" : "Item Selling Report")</a>
                                     <a class="dropdown-item" href="@Url.Action("ItemWisePurchaseReport", "Report")">@(isArabic ? "تقرير المشتريات حسب الصنف" : "Item wise Purchase Report")</a>

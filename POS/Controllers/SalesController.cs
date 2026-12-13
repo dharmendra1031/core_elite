@@ -17,7 +17,7 @@ using Warning = Microsoft.Reporting.WebForms.Warning;
 
 namespace POS.Controllers
 {
-    public class SalesController : Controller
+    public partial class SalesController : Controller
     {
         public GenericUnitOfWork _unitOfWork = new GenericUnitOfWork();
         private readonly POSDBMEntities db;
@@ -184,7 +184,7 @@ namespace POS.Controllers
             ViewBag.AllowFullDiscount = IsDiscountEnabled(discountSettings.AllowFullDiscount);
             ViewBag.PerItemDiscountInGrid = IsDiscountEnabled(discountSettings.PerItemDiscountInGrid);
             ViewBag.PosNo = posNo;
-            ViewBag.CreditSalesEnabled = ModuleAccess.Has(HttpContext,PosModule.TouchPos) && CreditSalesEnabled(storeNo);
+            ViewBag.CreditSalesEnabled = ModuleAccess.Has(HttpContext,PosModule.TouchPos) && CreditSalesEnabled();
             ViewBag.UserName = GetUserName();
             ViewBag.InvoiceNo = GetInvoiceNo(storeNo, posNo);
             ViewBag.ShiftNo = GetShiftNo(storeNo, posNo);
@@ -356,6 +356,7 @@ namespace POS.Controllers
             if (customer != null)
             {
                 result.found = true;
+                result.CustomerId = customer.id;
                 result.Customerno = Convert.ToString(customer.Custno);
                 result.Customername = customer.CustomerName ?? "";
                 result.MobileNo = customer.MobileNo ?? "";
@@ -763,26 +764,12 @@ namespace POS.Controllers
             return CartJson(true, "");
         }
 
-        private bool CreditSalesEnabled(string storeNo)
+        private bool CreditSalesEnabled()
         {
-            // Credit invoices require an Accounts receivable entry.
-            if (POS.Services.PausedAccountsPosting.IsPaused) return false;
-
-            if (db.Database.SqlQuery<int>("SELECT CASE WHEN COL_LENGTH(N'dbo.ACC_SalesPostingSetup',N'CreditSalesEnabled') IS NULL OR COL_LENGTH(N'dbo.ACC_CustomerLedger',N'CustomerId') IS NULL THEN 0 ELSE 1 END").Single()==0) return false;
-            return db.Database.SqlQuery<int>(@"SELECT COUNT(*) FROM dbo.ACC_SalesPostingSetup s
-                WHERE s.CompanyId=(SELECT TOP (1) id FROM dbo.POS_AppCompany WHERE Store_Code=@store ORDER BY id)
-                  AND s.IsEnabled=1 AND s.CreditSalesEnabled=1",new SqlParameter("@store",storeNo)).Single()==1;
+            return db.Database.SqlQuery<int>(@"SELECT CASE WHEN COL_LENGTH(N'dbo.POS_DayMast',N'PosCreditCustomerId') IS NOT NULL
+                AND OBJECT_ID(N'dbo.POS_CustomerPaymentAllocation',N'U') IS NOT NULL THEN 1 ELSE 0 END;").Single() == 1;
         }
-        private const string CreditCustomerSql = @" FROM dbo.ACC_CustomerProfile p
-            JOIN dbo.ACC_CustomerLedger m ON m.CompanyId=p.CompanyId AND m.AccountId=p.AccountId
-            JOIN dbo.ACC_Account a ON a.CompanyId=m.CompanyId AND a.Id=m.AccountId
-            JOIN dbo.POS_ShareHolder h ON h.id=m.CustomerId
-            WHERE h.Custno>0 AND NULLIF(LTRIM(RTRIM(h.CustomerName)),N'') IS NOT NULL AND NULLIF(LTRIM(RTRIM(h.MobileNo)),N'') IS NOT NULL AND a.CompanyId=(SELECT TOP (1) id FROM dbo.POS_AppCompany WHERE Store_Code=@store ORDER BY id)
-              AND a.IsActive=1 AND a.IsGroup=0 AND a.IsControl=0 AND a.AccountType='Asset' AND a.CashBankType='None'
-              AND p.PaymentDays BETWEEN 0 AND 3650
-              AND NOT EXISTS(SELECT 1 FROM dbo.ACC_SupplierAccount s WHERE s.CompanyId=a.CompanyId AND s.AccountId=a.Id)
-              AND NOT EXISTS(SELECT 1 FROM dbo.ACC_InventoryPostingAccount x WHERE x.CompanyId=a.CompanyId AND x.AccountId=a.Id)
-              AND NOT EXISTS(SELECT 1 FROM dbo.ACC_SalesPostingAccount x WHERE x.CompanyId=a.CompanyId AND x.AccountId=a.Id)";
+
         public sealed class CreditCustomerRow
         {
             public int CustomerNo { get; set; }
@@ -792,46 +779,22 @@ namespace POS.Controllers
             public string NameEn { get; set; }
             public string NameAr { get; set; }
             public int PaymentDays { get; set; }
+            public decimal Balance { get; set; }
         }
         [HttpGet]
         public JsonResult SearchCreditCustomers(string q,string field=null)
         {
-            if (Session["UserName"]==null || !ModuleAccess.Has(HttpContext,PosModule.TouchPos) || !CreditSalesEnabled(GetStoreNo()))
+            if (Session["UserName"]==null || !ModuleAccess.Has(HttpContext,PosModule.TouchPos))
                 return Json(new { success=false },JsonRequestBehavior.AllowGet);
             q=(q??"").Trim();
             if(q.Length<1 || q.Length>100) return Json(new { success=false },JsonRequestBehavior.AllowGet);
             field=(field??"").Trim().ToLowerInvariant();
-            if(field!="number" && field!="mobile" && field!="name") field="all";
-            var rows=db.Database.SqlQuery<CreditCustomerRow>("SELECT TOP (50) a.Id,a.Code,h.CustomerName AS NameEn,h.CustomerName AS NameAr,p.PaymentDays,h.Custno AS CustomerNo,h.MobileNo"+CreditCustomerSql+
-                " AND ((@field IN ('number','all') AND CHARINDEX(@q,CONVERT(nvarchar(20),h.Custno))>0) OR (@field IN ('number','mobile','all') AND CHARINDEX(@q,h.MobileNo)>0) OR (@field IN ('name','all') AND CHARINDEX(@q,h.CustomerName)>0)) ORDER BY CASE WHEN CONVERT(nvarchar(20),h.Custno)=@q OR h.MobileNo=@q OR h.CustomerName=@q THEN 0 ELSE 1 END,h.Custno,a.Id",
-                new SqlParameter("@store",GetStoreNo()),new SqlParameter("@q",q),new SqlParameter("@field",field)).ToList();
+            if(field!="number" && field!="customerno" && field!="mobile" && field!="name") field="all";
+            var rows=db.Database.SqlQuery<CreditCustomerRow>("SELECT TOP (12) h.id AS Id, CONVERT(nvarchar(20),h.Custno) AS Code,h.CustomerName AS NameEn,h.CustomerName AS NameAr,0 AS PaymentDays,CONVERT(decimal(18,3),ISNULL(h.Purchaseamt,0)) AS Balance,h.Custno AS CustomerNo,h.MobileNo FROM dbo.POS_ShareHolder h WHERE h.Custno>0 AND NULLIF(LTRIM(RTRIM(h.CustomerName)),N'') IS NOT NULL"+
+                " AND ((@field IN ('number','customerno','all') AND CHARINDEX(@q,CONVERT(nvarchar(20),h.Custno))>0) OR (@field IN ('number','mobile','all') AND CHARINDEX(@q,h.MobileNo)>0) OR (@field IN ('name','all') AND CHARINDEX(@q,h.CustomerName)>0)) ORDER BY CASE WHEN CONVERT(nvarchar(20),h.Custno)=@q OR h.MobileNo=@q OR h.CustomerName=@q THEN 0 ELSE 1 END,h.Custno,h.id",
+                new SqlParameter("@q",q),new SqlParameter("@field",field)).ToList();
             Response.Cache.SetNoStore();
             return Json(new { success=true, rows },JsonRequestBehavior.AllowGet);
-        }
-
-        public sealed class CreditStatusRow
-        {
-            public decimal CreditLimit { get; set; }
-            public decimal NetLedger { get; set; }
-            public decimal GrossOutstanding { get; set; }
-            public decimal Exposure { get; set; }
-            public decimal Overdue { get; set; }
-            public decimal AvailableCredit { get; set; }
-            public bool EnforceCreditLimit { get; set; }
-            public bool BlockOverdueCreditSales { get; set; }
-        }
-        [HttpGet]
-        public JsonResult CreditCustomerStatus(int accountId)
-        {
-            if (Session["UserName"]==null || accountId<=0 || !ModuleAccess.Has(HttpContext,PosModule.TouchPos) || !CreditSalesEnabled(GetStoreNo()))
-                return Json(new { success=false },JsonRequestBehavior.AllowGet);
-            var customer=db.Database.SqlQuery<CreditCustomerRow>("SELECT a.Id,a.Code,h.CustomerName AS NameEn,h.CustomerName AS NameAr,p.PaymentDays,h.Custno AS CustomerNo,h.MobileNo"+CreditCustomerSql+" AND a.Id=@account",
-                new SqlParameter("@store",GetStoreNo()),new SqlParameter("@account",accountId)).SingleOrDefault();
-            if(customer==null) return Json(new { success=false },JsonRequestBehavior.AllowGet);
-            var status=db.Database.SqlQuery<CreditStatusRow>(@"SELECT x.* FROM (SELECT TOP (1) id FROM dbo.POS_AppCompany WHERE Store_Code=@store ORDER BY id) c CROSS APPLY dbo.fn_ARCreditStatus(c.id,@account,@date) x",
-                new SqlParameter("@store",GetStoreNo()),new SqlParameter("@account",accountId),new SqlParameter("@date",SqlDbType.Date){Value=DateTime.Today}).SingleOrDefault();
-            Response.Cache.SetNoStore();
-            return Json(new { success=status!=null, status },JsonRequestBehavior.AllowGet);
         }
 
         [HttpPost]
@@ -895,9 +858,7 @@ namespace POS.Controllers
                     ? "رقم الفاتورة أو الجهاز غير صالح. حدّث الشاشة قبل الدفع."
                     : "Invalid invoice or POS number. Refresh the screen before payment." });
 
-            int shiftNo = formdata.Ds_Shift > 0
-                ? formdata.Ds_Shift
-                : GetShiftNo(storeNo, posNo);
+            int shiftNo; 
 
             var tempRows = _unitOfWork
                 .GetRepositoryInstance<POS_TempDayTran>()
@@ -983,7 +944,7 @@ namespace POS.Controllers
             bool isSplit = formdata.PaymentTypeId == 3;
             bool isLink = formdata.PaymentTypeId == 4;
             bool isCredit = formdata.PaymentTypeId == 5;
-            if (isCredit && (!ModuleAccess.Has(HttpContext,PosModule.TouchPos) || !CreditSalesEnabled(storeNo) || formdata.CreditAccountId<=0 || fullDiscountSale))
+            if (isCredit && (!ModuleAccess.Has(HttpContext,PosModule.TouchPos) || !CreditSalesEnabled() || fullDiscountSale))
                 return Json(new {success=false,message="Credit sale is disabled or customer/amount is invalid."});
 
             if (!isCash && !isCard && !isSplit && !isLink && !isCredit)
@@ -1138,8 +1099,10 @@ namespace POS.Controllers
 
             if (isCredit)
             {
-                // Ignore client-supplied customer identity; resolve the linked POS customer inside the credit-sale transaction.
-                custCode=0; custName=""; mobileNo=""; custBalance=0;
+                custCode = 0;
+                custName = custName.Trim();
+                mobileNo = mobileNo.Trim();
+                custBalance = 0;
             }
             else if (custCode > 0 || !string.IsNullOrWhiteSpace(mobileNo))
             {
@@ -1214,22 +1177,26 @@ namespace POS.Controllers
                 try
                 {
                     db.Database.CommandTimeout = 90;
+                    shiftNo = db.Database.SqlQuery<int>(@"SELECT ISNULL(MAX(Ds_RecNo),0)+1 FROM dbo.POS_DaySummary WITH (UPDLOCK,HOLDLOCK) WHERE Store_No=@Store AND Ds_PosNo=@Pos",
+                        new SqlParameter("@Store", storeNo.Trim()), new SqlParameter("@Pos", posNo)).Single();
+                    int? posCreditCustomerId = null;
                     if (isCredit)
                     {
-                        // Same lock order as posting: inventory first, then accounting company.
                         db.Database.ExecuteSqlCommand("EXEC dbo.usp_InventoryBegin;");
-                        var lockResult=db.Database.SqlQuery<int>(@"DECLARE @c int=(SELECT TOP (1) id FROM dbo.POS_AppCompany WHERE Store_Code=@store ORDER BY id), @r int;
-                            DECLARE @resource nvarchar(255)=CONCAT(N'Accounts:',@c);
-                            EXEC @r=sys.sp_getapplock @Resource=@resource,@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=5000;
-                            SELECT @r;",new SqlParameter("@store",storeNo)).Single();
-                        if(lockResult<0) return Json(new {success=false,message="Customer accounting is busy. Please retry."});
-                        var customer=db.Database.SqlQuery<CreditCustomerRow>("SELECT a.Id,a.Code,h.CustomerName AS NameEn,h.CustomerName AS NameAr,p.PaymentDays,h.Custno AS CustomerNo,h.MobileNo"+CreditCustomerSql+" AND a.Id=@account",
-                            new SqlParameter("@store",storeNo),new SqlParameter("@account",formdata.CreditAccountId)).SingleOrDefault();
-                        if(customer==null) return Json(new {success=false,message="Select a registered active credit customer."});
-                        custName=IsArabicLanguage()?customer.NameAr:customer.NameEn;
-                        if(string.IsNullOrWhiteSpace(custName)) custName=customer.Code;
-                        custCode=customer.CustomerNo; mobileNo=customer.MobileNo; custBalance=0;
+                        try
+                        {
+                            var customer = ResolvePosCreditCustomer(formdata.PosCreditCustomerId, custName, mobileNo);
+                            posCreditCustomerId = customer.id;
+                            custCode = customer.Custno.Value;
+                            custName = customer.CustomerName;
+                            mobileNo = customer.MobileNo;
+                        }
+                        catch (InvalidOperationException ex)
+                        {
+                            return Json(new { success = false, message = ex.Message });
+                        }
                     }
+
 
                     // Keep the duplicate check and invoice insert in the same transaction.
                     if (db.POS_DayMast.Any(x => x.Store_No == storeNo &&
@@ -1559,6 +1526,10 @@ new SqlParameter("@PosNo", posNo));
                     db.POS_DayMast.Add(dayMast);
                     db.SaveChanges();
 
+                    if (posCreditCustomerId.HasValue)
+                        db.Database.ExecuteSqlCommand("UPDATE dbo.POS_DayMast SET PosCreditCustomerId=@customer WHERE id=@invoice;",
+                            new SqlParameter("@customer", posCreditCustomerId.Value), new SqlParameter("@invoice", dayMast.id));
+
                     db.Database.ExecuteSqlCommand(@"
     UPDATE dbo.POS_DayMast
        SET DeliveryCharges =
@@ -1683,13 +1654,6 @@ new SqlParameter("@StoreNo", storeNo.Trim()),
 new SqlParameter("@PosNo", posNo));
                     POS.Services.PausedAccountsPosting.AssignSalesFinancialYear(db, storeNo, posNo, invoiceNo);
                     // Automatic Accounts posting is temporarily paused.
-                    // if (isCredit)
-                    // db.Database.ExecuteSqlCommand(
-                    // "EXEC dbo.usp_PostPosSalesAccounting @StoreCode, @PosNo, @InvoiceNo, @IsReturn, @CreditAccountId=@CreditAccountId;",
-                    // new SqlParameter("@StoreCode",storeNo),new SqlParameter("@PosNo",posNo),
-                    // new SqlParameter("@InvoiceNo",invoiceNo),new SqlParameter("@IsReturn",false),
-                    // new SqlParameter("@CreditAccountId",formdata.CreditAccountId));
-                    // else
                     // db.Database.ExecuteSqlCommand(
                     // "EXEC dbo.usp_PostPosSalesAccounting @StoreCode, @PosNo, @InvoiceNo, @IsReturn;",
                     // new SqlParameter("@StoreCode", storeNo),
@@ -1787,14 +1751,6 @@ new SqlParameter("@PosNo", posNo));
                 catch (Exception ex)
                 {
                     tran.Rollback();
-                    var creditError=ex.GetBaseException() as SqlException;
-                    if(isCredit && creditError!=null && IsArabicLanguage())
-                    {
-                        if(creditError.Number==51030) return Json(new {success=false,message="التحقق من الائتمان مشغول. حاول مرة أخرى."});
-                        if(creditError.Number==51031) return Json(new {success=false,message="حالة ائتمان العميل غير متاحة."});
-                        if(creditError.Number==51032) return Json(new {success=false,message="تم تجاوز الحد الائتماني أو أن الحد صفر. راجع حساب العميل."});
-                        if(creditError.Number==51033) return Json(new {success=false,message="لدى العميل فواتير متأخرة. خصص المدفوعات قبل البيع الآجل."});
-                    }
                     return Json(new
                     {
                         success = false,
@@ -2452,6 +2408,8 @@ ORDER BY DT.Sno;";
             ReportParameter reportParameter = new ReportParameter("ReportParameter1", "Print");
             reportViewer.LocalReport.SetParameters(new ReportParameter[] { reportParameter });
 
+            ApplyReceiptCustomerDue(reportViewer.LocalReport, db, storeno, posno, invno, lang);
+
             Warning[] warnings;
             string[] streamids;
             string mimeType, encoding, filenameExtension;
@@ -2774,18 +2732,9 @@ ORDER BY DT.Sno;";
 
         private int GetShiftNo(string storeNo, short posNo)
         {
-            try
-            {
-                int? max = _unitOfWork.GetRepositoryInstance<POS_DayMast>()
-                    .GetAllRecordsIQueryable().Where(x => x.Store_No == storeNo.Trim() && x.Ds_PosNo == posNo)
-                    .Max(x => (int?)x.Ds_Shift);
-
-                return max ?? 1;
-            }
-            catch
-            {
-                return 1;
-            }
+            return db.Database.SqlQuery<int>(@"SELECT ISNULL(MAX(Ds_RecNo),0)+1
+                FROM dbo.POS_DaySummary WHERE Store_No=@Store AND Ds_PosNo=@Pos",
+                new SqlParameter("@Store", storeNo.Trim()), new SqlParameter("@Pos", posNo)).Single();
         }
 
         private void ReorderTempSno(string storeNo, short posNo)
@@ -3129,7 +3078,7 @@ ORDER BY DT.Sno;";
     public class TouchPaymentRequest
     {
         public int PaymentTypeId { get; set; }
-        public int CreditAccountId { get; set; }
+        public int PosCreditCustomerId { get; set; }
         public int CustomerId { get; set; }
         public short Ds_PosNo { get; set; }
         public int Ds_InvoiceNo { get; set; }
@@ -3170,6 +3119,7 @@ ORDER BY DT.Sno;";
 
     public class TouchCustomerViewModel
     {
+        public int CustomerId { get; set; }
         public bool found { get; set; }
         public string Customerno { get; set; }
         public string Customername { get; set; }

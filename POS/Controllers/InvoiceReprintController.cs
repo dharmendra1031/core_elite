@@ -107,7 +107,9 @@ namespace POS.Controllers {
     byte[] pdf;
     using(var report=new LocalReport()) {
      report.ReportPath=Server.MapPath("~/Reports/InvoiceFashionReceipt80mm.rdlc");report.DataSources.Add(new ReportDataSource("DataSet1",rows));
-     report.SetParameters(new ReportParameter("ReportParameter1","RePrint"));POS.Services.ProfessionalReportHeader.Apply(report,Session);pdf=report.Render("PDF");
+     report.SetParameters(new ReportParameter("ReportParameter1","RePrint"));
+     SalesController.ApplyReceiptCustomerDue(report,db,header.Store_No,header.Ds_PosNo,header.Ds_InvoiceNo,Convert.ToString(Session["lang"]));
+     POS.Services.ProfessionalReportHeader.Apply(report,Session);pdf=report.Render("PDF");
     }
     using(var output=new MemoryStream()){
      using(var reader=new PdfReader(pdf))using(var stamper=new PdfStamper(reader,output)){
