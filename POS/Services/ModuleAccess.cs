@@ -81,6 +81,7 @@ namespace POS.Services
             { "Customer", PosModule.MasterFiles },
             { "ItemCreation", PosModule.MasterFiles },
             { "StoreItemPrices", PosModule.MasterFiles },
+            { "CurrentStock", PosModule.MasterFiles },
             { "PriceChecker", PosModule.MasterFiles },
             { "Country", PosModule.MasterFiles },
             { "Inventory", PosModule.Inventory },
@@ -106,6 +107,10 @@ namespace POS.Services
             else if (controller == "DASHBOARD" && (action == "TOUCHXREADING" || action == "TOUCHZREADING"))
             {
                 if (ModuleAccess.Has(http, PosModule.Reports)) return;
+            }
+            else if (controller == "CURRENTSTOCK" && action == "LOOKUP")
+            {
+                if (ModuleAccess.Has(http, PosModule.MasterFiles) || ModuleAccess.Has(http, PosModule.TouchPos)) return;
             }
             else if (controller == "DASHBOARD")
             {

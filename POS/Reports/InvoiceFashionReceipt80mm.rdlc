@@ -386,7 +386,7 @@
               <Paragraph>
                 <TextRuns>
                   <TextRun>
-                    <Value>SALES INVOICE / فاتورة مبيعات</Value>
+                    <Value>=IIF(First(Fields!Ds_Amount.Value, "DataSet1") &lt; 0, "SALES RETURN / مرتجع مبيعات", "SALES INVOICE / فاتورة مبيعات")</Value>
                     <Style>
                       <FontSize>13pt</FontSize>
                       <FontWeight>Bold</FontWeight>

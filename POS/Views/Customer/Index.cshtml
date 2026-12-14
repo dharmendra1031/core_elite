@@ -23,9 +23,9 @@
     <div class="row">
         <div class="col-lg-4 mb-3">
             <section class="cm-card">
-                <header class="cm-header"><h1>@(editing ? "Edit Customer" : "Add Customer")</h1></header>
+                <header class="cm-header"><h1 id="customerEditorTitle">@(editing ? "Edit Customer" : "Add Customer")</h1></header>
                 <div class="p-3">
-                    @using (Html.BeginForm("Index", "Customer", FormMethod.Post, new { autocomplete = "off" }))
+                    @using (Html.BeginForm("Index", "Customer", FormMethod.Post, new { id = "customerEditor", autocomplete = "off", data_enter_flow = "" }))
                     {
                         @Html.AntiForgeryToken()
                         @Html.HiddenFor(m => m.CustomerId)
@@ -35,15 +35,9 @@
                         @Html.ValidationSummary(true, "", new { @class = "text-danger" })
                         <div class="form-group">
                             @Html.LabelFor(m => m.CustomerNumber, "Customer No.")
-                            @if (editing)
-                            {
-                                @Html.TextBoxFor(m => m.CustomerNumber, new { @class = "form-control", @readonly = "readonly" })
-                            }
-                            else
-                            {
-                                @Html.TextBoxFor(m => m.CustomerNumber, new { @class = "form-control", inputmode = "numeric", required = "required" })
-                            }
+                            @Html.TextBoxFor(m => m.CustomerNumber, new { @class = "form-control", inputmode = "numeric", required = "required", data_lookup_url = Url.Action("FindByNumber"), aria_describedby = "customerLookupStatus" })
                             @Html.ValidationMessageFor(m => m.CustomerNumber, "", new { @class = "text-danger" })
+                            <div id="customerLookupStatus" role="status" class="small text-danger"></div>
                         </div>
                         <div class="form-group">
                             @Html.LabelFor(m => m.CustomerName, "Customer Name")
@@ -54,6 +48,25 @@
                             @Html.LabelFor(m => m.Mobile, "Mobile Number")
                             @Html.TextBoxFor(m => m.Mobile, new { @class = "form-control", type = "tel", maxlength = "10", required = "required" })
                             @Html.ValidationMessageFor(m => m.Mobile, "", new { @class = "text-danger" })
+                        </div>
+                        <div class="form-group">
+                            @Html.LabelFor(m => m.OpeningBalance, "Opening Balance (KD)")
+                            @if (Model.OpeningBalanceLocked)
+                            {
+                                @Html.TextBoxFor(m => m.OpeningBalance, "{0:0.000}", new { @class = "form-control", @readonly = "readonly", aria_describedby = "openingBalanceStatus" })
+                            }
+                            else
+                            {
+                                @Html.TextBoxFor(m => m.OpeningBalance, "{0:0.000}", new { @class = "form-control", inputmode = "decimal", data_select_on_enter = "", aria_describedby = "openingBalanceStatus" })
+                            }
+                            <div id="openingBalanceStatus" class="small text-muted">@(Model.OpeningBalanceLocked ? "Opening balance is locked after the first invoice." : "")</div>
+                            @Html.ValidationMessageFor(m => m.OpeningBalance, "", new { @class = "text-danger" })
+                        </div>
+                        <div class="form-group">
+                            @Html.LabelFor(m => m.CreditLimit, "Credit Limit (KD)")
+                            @Html.TextBoxFor(m => m.CreditLimit, "{0:0.000}", new { @class = "form-control", inputmode = "decimal", data_select_on_enter = "", aria_describedby = "creditLimitHelp" })
+                            <small id="creditLimitHelp" class="form-text text-muted">Blank allows unlimited credit. Zero disables credit sales.</small>
+                            @Html.ValidationMessageFor(m => m.CreditLimit, "", new { @class = "text-danger" })
                         </div>
                         <div class="d-flex justify-content-end">
                             <a href="@Url.Action("Index", new { search = Model.Search, page = Model.Page })" class="btn btn-outline-secondary mr-2">Clear</a>
@@ -81,11 +94,11 @@
                     }
                     <div class="table-responsive cm-list">
                         <table class="table table-striped table-hover table-sm mb-0">
-                            <thead><tr><th scope="col">Customer No.</th><th scope="col">Customer Name</th><th scope="col">Mobile Number</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+                            <thead><tr><th scope="col">Customer No.</th><th scope="col">Customer Name</th><th scope="col">Mobile Number</th><th scope="col">Opening Balance (KD)</th><th scope="col">Purchases (KD)</th><th scope="col">Credit Limit (KD)</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
                             <tbody>
                                 @if (Model.Customers.Count == 0)
                                 {
-                                    <tr><td colspan="4" class="text-center text-muted py-3">No customers found.</td></tr>
+                                    <tr><td colspan="7" class="text-center text-muted py-3">No customers found.</td></tr>
                                 }
                                 @foreach (var customer in Model.Customers)
                                 {
@@ -93,6 +106,9 @@
                                         <td>@customer.Custno</td>
                                         <td>@customer.CustomerName</td>
                                         <td><bdi>@customer.MobileNo</bdi></td>
+                                        <td><bdi>@customer.OpeningBalance.ToString("0.000")</bdi></td>
+                                        <td><bdi>@customer.Purchaseamt.GetValueOrDefault().ToString("0.000")</bdi></td>
+                                        <td><bdi>@(customer.CreditLimit?.ToString("0.000") ?? "Unlimited")</bdi></td>
                                         <td class="text-right"><a class="btn btn-sm btn-outline-info" href="@Url.Action("Index", new { customerId = customer.id, search = Model.Search, page = Model.Page })">Edit</a></td>
                                     </tr>
                                 }
@@ -123,6 +139,90 @@
     <script src="@Url.Content("~/CustomJs/sweetalert.min.js")"></script>
     <script>
         $(function () {
+            const customerEditor = document.getElementById('customerEditor');
+            const number = customerEditor.elements.CustomerNumber;
+            const customerId = customerEditor.elements.CustomerId;
+            const save = customerEditor.querySelector('button[type=submit]');
+            const title = document.getElementById('customerEditorTitle');
+            const status = document.getElementById('customerLookupStatus');
+            const balance = customerEditor.elements.OpeningBalance;
+            const balanceStatus = document.getElementById('openingBalanceStatus');
+            let timer;
+            let lookupVersion = 0;
+            let boundNumber = customerId.value ? Number(number.value) : null;
+
+            function bindCustomer(customer, requested) {
+                const found = customer.found;
+                if (found || boundNumber !== null) {
+                    customerEditor.elements.CustomerName.value = found ? customer.CustomerName || '' : '';
+                    customerEditor.elements.Mobile.value = found ? customer.MobileNo || '' : '';
+                    balance.value = found ? customer.openingBalance : '0';
+                    customerEditor.elements.CreditLimit.value = found ? customer.creditLimit || '' : '';
+                }
+                balance.readOnly = found && customer.openingBalanceLocked;
+                balance.toggleAttribute('data-select-on-enter', !balance.readOnly);
+                balanceStatus.textContent = balance.readOnly ? 'Opening balance is locked after the first invoice.' : '';
+                boundNumber = found ? requested : null;
+                customerId.value = found ? customer.id : '';
+                title.textContent = found ? 'Edit Customer' : 'Add Customer';
+                save.textContent = found ? 'Update Customer' : 'Save Customer';
+            }
+
+            function scheduleLookup() {
+                clearTimeout(timer);
+                const version = ++lookupVersion;
+                const value = number.value.trim();
+                const requested = Number(value);
+                status.textContent = '';
+
+                if (!/^\d+$/.test(value) || requested <= 0 || requested > 2147483647) {
+                    save.disabled = true;
+                    return;
+                }
+
+                save.disabled = true;
+                timer = setTimeout(function () {
+                    $.getJSON(number.dataset.lookupUrl, { customerNumber: requested })
+                        .done(function (customer) {
+                            if (version !== lookupVersion) return;
+                            bindCustomer(customer, requested);
+                            save.disabled = false;
+                        })
+                        .fail(function (response) {
+                            if (version !== lookupVersion) return;
+                            status.textContent = response.status === 409
+                                ? 'Multiple customers have this number. Select the customer from the list.'
+                                : 'Customer lookup failed. Check the number and try again.';
+                        });
+                }, 250);
+            }
+
+            number.addEventListener('input', scheduleLookup);
+            number.addEventListener('change', function () {
+                customerEditor.elements.SuggestedNumber.value = '';
+            });
+            customerEditor.addEventListener('submit', function (event) {
+                if (save.disabled) event.preventDefault();
+            });
+            customerEditor.addEventListener('keydown', function (event) {
+                if (event.defaultPrevented || event.isComposing || event.altKey ||
+                    event.ctrlKey || event.metaKey || event.shiftKey) return;
+                if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+
+                const controls = $(customerEditor.elements)
+                    .filter('input:not([type=hidden]):not([readonly]), button[type=submit]')
+                    .filter(':visible:enabled');
+                const index = controls.index(event.target);
+                if (index < 0) return;
+
+                const next = controls[index + (event.key === 'ArrowDown' ? 1 : -1)];
+                if (!next) return;
+
+                event.preventDefault();
+                next.focus();
+                if (next.hasAttribute('data-select-on-enter')) next.select();
+            });
+
             const saved = @Html.Raw(HttpUtility.JavaScriptStringEncode(saved, true));
             if (saved) swal({ text: saved, icon: 'success', buttons: false, timer: 4000 });
         });

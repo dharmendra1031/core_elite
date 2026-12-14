@@ -1186,6 +1186,14 @@ namespace POS.Controllers
                         try
                         {
                             var customer = ResolvePosCreditCustomer(formdata.PosCreditCustomerId, custName, mobileNo);
+                            if (customer.CreditLimit.HasValue &&
+                                (grandTotal > customer.CreditLimit.Value ||
+                                 PosCreditInvoices(storeNo.Trim(), customer.id)
+                                     .Sum(invoice => Math.Max(0m, invoice.Outstanding)) + grandTotal > customer.CreditLimit.Value))
+                                return Json(new { success = false, message = IsArabicLanguage()
+                                    ? "تم بلوغ الحد الائتماني. يرجى سداد المستحقات أولاً."
+                                    : "Credit limit reached. Please pay your outstanding dues first." });
+
                             posCreditCustomerId = customer.id;
                             custCode = customer.Custno.Value;
                             custName = customer.CustomerName;
@@ -1578,11 +1586,15 @@ new SqlParameter("@PosNo", posNo));
                         new SqlParameter("@PosNo", posNo)
                     );
 
-                    if (!isCredit && custCode != 0)
+                    if (posCreditCustomerId.HasValue)
                     {
-                        decimal shareAmount =
-                            custBalance + grandTotal;
-
+                        db.Database.ExecuteSqlCommand(
+                            "UPDATE dbo.POS_ShareHolder SET Purchaseamt = ISNULL(Purchaseamt, 0) + @Amt WHERE id = @Id;",
+                            new SqlParameter("@Amt", grandTotal),
+                            new SqlParameter("@Id", posCreditCustomerId.Value));
+                    }
+                    else if (custCode != 0)
+                    {
                         if (custDetails == null)
                         {
                             db.Database.ExecuteSqlCommand(@"
@@ -1601,7 +1613,7 @@ new SqlParameter("@PosNo", posNo));
                             @MobileNo
                         )",
                                 new SqlParameter("@CustNo", custCode),
-                                new SqlParameter("@Amt", shareAmount),
+                                new SqlParameter("@Amt", grandTotal),
                                 new SqlParameter(
                                     "@CustomerName",
                                     string.IsNullOrWhiteSpace(custName)
@@ -1620,7 +1632,7 @@ new SqlParameter("@PosNo", posNo));
                         {
                             db.Database.ExecuteSqlCommand(@"
                         UPDATE POS_ShareHolder
-                           SET Purchaseamt = @Amt,
+                           SET Purchaseamt = ISNULL(Purchaseamt, 0) + @Amt,
                                CustomerName = CASE WHEN EXISTS(SELECT 1 FROM dbo.ACC_CustomerLedger m WHERE m.CustomerId=POS_ShareHolder.id) THEN CustomerName ELSE
                                    COALESCE(
                                        NULLIF(@CustomerName, ''),
@@ -1631,8 +1643,8 @@ new SqlParameter("@PosNo", posNo));
                                        NULLIF(@MobileNo, ''),
                                        MobileNo
                                    ) END
-                         WHERE Custno = @CustNo",
-                                new SqlParameter("@Amt", shareAmount),
+                         WHERE id = @Id",
+                                new SqlParameter("@Amt", grandTotal),
                                 new SqlParameter(
                                     "@CustomerName",
                                     custName ?? ""
@@ -1641,7 +1653,7 @@ new SqlParameter("@PosNo", posNo));
                                     "@MobileNo",
                                     mobileNo ?? ""
                                 ),
-                                new SqlParameter("@CustNo", custCode)
+                                new SqlParameter("@Id", custDetails.id)
                             );
                         }
                     }

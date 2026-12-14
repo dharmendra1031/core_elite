@@ -326,6 +326,7 @@
                                     <a class="dropdown-item" href="@Url.Action("Index", "ItemCreation")">@POS.Localization.Content.AddItem</a>
                                     <a class="dropdown-item" href="@Url.Action("Bulk", "ItemCreation")">@(isArabic ? "رفع الأصناف من Excel" : "Bulk Item Creation")</a>
                                     <a class="dropdown-item" href="@Url.Action("Index", "StoreItemPrices")">@(isArabic ? "أسعار الأصناف حسب المخزن" : "Store Item Prices")</a>
+                                    <a class="dropdown-item" href="@Url.Action("Index", "CurrentStock")">@(isArabic ? "التحقق من المخزون الحالي" : "Check Current Stock")</a>
                                     <a class="dropdown-item" href="@Url.Action("Index", "PriceChecker")">@(isArabic ? "الاستعلام عن الأسعار" : "Price Checker")</a>
                                     @{
                                         if (POS.Services.ModuleAccess.IsAdministrator(Context))

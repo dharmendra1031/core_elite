@@ -94,6 +94,9 @@
 
             <button type="button" class="view-toggle active" data-view="grid" title="@T("Grid View", "عرض شبكي")">▦</button>
             <button type="button" class="view-toggle" data-view="list" title="@T("List View", "عرض قائمة")">☰</button>
+            <button type="button" id="openCurrentStock" class="btn btn-outline-info font-weight-bold"
+                    aria-haspopup="dialog" aria-controls="currentStockModal"
+                    title="@T("Check Current Stock", "التحقق من المخزون الحالي")">@T("Check Stock", "عرض المخزون")</button>
         </div>
 
         <div class="product-group-strip" role="group" aria-label="@T("Item groups", "مجموعات الأصناف")">
@@ -575,7 +578,17 @@
 .pos-cart-table.has-item-discount .item-discount-cell { width:72px; padding-left:4px !important; padding-right:4px !important; }
 .cart-table-wrap { overflow-x:auto; }
 </style>
+<div class="modal fade" id="currentStockModal" tabindex="-1" role="dialog"
+     aria-labelledby="currentStockTitle" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable" role="document">
+        <div class="modal-content border-0 shadow-lg">
+            @Html.Partial("~/Views/CurrentStock/_StockForm.cshtml", new ViewDataDictionary { { "InDialog", true } })
+        </div>
+    </div>
+</div>
+
 @section scripts{
+    @Html.Partial("~/Views/CurrentStock/_StockScript.cshtml")
     <script>
     let selectedPaymentType = 1;
     let itemDiscountEnabled = @(ViewBag.PerItemDiscountInGrid == true ? "true" : "false");

@@ -21,6 +21,15 @@ namespace POS.Controllers
             public int? SuggestedNumber { get; set; }
             public string CustomerName { get; set; }
             public string Mobile { get; set; }
+            public decimal OpeningBalance { get; set; }
+            public bool OpeningBalanceLocked { get; set; }
+            public decimal? CreditLimit { get; set; }
+        }
+
+        private static bool HasInvoice(POSDBMEntities db, int? customerNumber)
+        {
+            return customerNumber > 0 && db.POS_DayMast.Any(invoice =>
+                invoice.Ds_CustCode == customerNumber && invoice.Ds_InvoiceNo > 0);
         }
 
         private static int? NextNumber(POSDBMEntities db, bool lockForInsert)
@@ -36,6 +45,16 @@ namespace POS.Controllers
             using (var db = new POSDBMEntities())
             {
                 const int pageSize = 25;
+                if (form.CustomerId.HasValue)
+                {
+                    var selected = db.POS_ShareHolder.AsNoTracking().FirstOrDefault(x => x.id == form.CustomerId.Value);
+                    if (selected != null && HasInvoice(db, selected.Custno))
+                    {
+                        form.OpeningBalanceLocked = true;
+                        form.OpeningBalance = selected.OpeningBalance;
+                        ModelState.Remove("OpeningBalance");
+                    }
+                }
                 form.Search = (form.Search ?? "").Trim();
                 if (form.Search.Length > 100) form.Search = form.Search.Substring(0, 100);
                 var customers = db.POS_ShareHolder.AsNoTracking().AsQueryable();
@@ -68,12 +87,44 @@ namespace POS.Controllers
                     form.CustomerNumber = customer.Custno;
                     form.CustomerName = customer.CustomerName;
                     form.Mobile = customer.MobileNo;
+                    form.OpeningBalance = customer.OpeningBalance;
+                    form.CreditLimit = customer.CreditLimit;
                 }
                 else
                 {
                     form.CustomerNumber = form.SuggestedNumber = NextNumber(db, false);
                 }
                 return CustomerView(form);
+            }
+        }
+
+        [HttpGet]
+        public ActionResult FindByNumber(int? customerNumber)
+        {
+            if (!customerNumber.HasValue || customerNumber.Value <= 0)
+                return new HttpStatusCodeResult(400);
+
+            Response.Cache.SetNoStore();
+            using (var db = new POSDBMEntities())
+            {
+                var matches = db.POS_ShareHolder.AsNoTracking().Where(x => x.Custno == customerNumber)
+                    .Select(x => new { x.id, x.CustomerName, x.MobileNo, x.OpeningBalance, x.CreditLimit })
+                    .Take(2).ToList();
+                if (matches.Count > 1)
+                    return new HttpStatusCodeResult(409, "Multiple customers have this number.");
+
+                var customer = matches.SingleOrDefault();
+                if (customer == null) return Json(new { found = false }, JsonRequestBehavior.AllowGet);
+                return Json(new
+                {
+                    found = true,
+                    customer.id,
+                    customer.CustomerName,
+                    customer.MobileNo,
+                    openingBalance = customer.OpeningBalance.ToString("0.000"),
+                    creditLimit = customer.CreditLimit?.ToString("0.000"),
+                    openingBalanceLocked = HasInvoice(db, customerNumber)
+                }, JsonRequestBehavior.AllowGet);
             }
         }
 
@@ -89,6 +140,16 @@ namespace POS.Controllers
             if (form.Mobile.Length < 5 || form.Mobile.Length > 10 || form.Mobile.Any(c => c < '0' || c > '9'))
                 ModelState.AddModelError("Mobile", "Enter a mobile number of 5 to 10 digits.");
 
+            if (form.OpeningBalance < -999999999999999.999m ||
+                form.OpeningBalance > 999999999999999.999m ||
+                decimal.Round(form.OpeningBalance, 3) != form.OpeningBalance)
+                ModelState.AddModelError("OpeningBalance", "Enter an opening balance with up to 15 whole digits and three decimal places.");
+
+            if (form.CreditLimit.HasValue &&
+                (form.CreditLimit.Value < 0 || form.CreditLimit.Value > 999999999999999.999m ||
+                 decimal.Round(form.CreditLimit.Value, 3) != form.CreditLimit.Value))
+                ModelState.AddModelError("CreditLimit", "Enter a non-negative credit limit with up to three decimal places.");
+
             if (!ModelState.IsValid) return CustomerView(form);
 
             try
@@ -100,6 +161,8 @@ namespace POS.Controllers
                     int? next = NextNumber(db, true);
                     var customer = form.CustomerId.HasValue ? db.POS_ShareHolder.Find(form.CustomerId.Value) : null;
                     if (form.CustomerId.HasValue && customer == null) return HttpNotFound();
+                    if (customer != null && customer.Custno != form.CustomerNumber)
+                        ModelState.AddModelError("CustomerNumber", "Customer number changed. Reload the customer before saving.");
 
                     int? number = customer != null ? customer.Custno : form.CustomerNumber;
                     if (customer == null && db.POS_ShareHolder.Any(x => x.Custno == number))
@@ -117,11 +180,24 @@ namespace POS.Controllers
                     {
                         if (customer == null)
                         {
-                            customer = new POS_ShareHolder { Custno = number, Purchaseamt = 0 };
+                            customer = new POS_ShareHolder
+                            {
+                                Custno = number,
+                                OpeningBalance = form.OpeningBalance,
+                                Purchaseamt = form.OpeningBalance
+                            };
                             db.POS_ShareHolder.Add(customer);
+                        }
+                        else if (!HasInvoice(db, customer.Custno))
+                        {
+                            if (customer.OpeningBalance != form.OpeningBalance ||
+                                customer.Purchaseamt.GetValueOrDefault() == 0)
+                                customer.Purchaseamt = form.OpeningBalance;
+                            customer.OpeningBalance = form.OpeningBalance;
                         }
                         customer.CustomerName = form.CustomerName;
                         customer.MobileNo = form.Mobile;
+                        customer.CreditLimit = form.CreditLimit;
                         db.SaveChanges();
                         transaction.Commit();
                         TempData["CustomerSaved"] = form.CustomerId.HasValue ? "Customer updated successfully."

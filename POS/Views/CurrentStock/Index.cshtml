@@ -1,0 +1,10 @@
+@{
+    ViewBag.Title = Convert.ToString(Session["lang"]).StartsWith("ar", StringComparison.OrdinalIgnoreCase)
+        ? "التحقق من المخزون الحالي" : "Check Current Stock";
+}
+
+@Html.Partial("_StockForm")
+
+@section scripts {
+    @Html.Partial("_StockScript")
+}

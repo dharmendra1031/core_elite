@@ -232,7 +232,7 @@ IF @Shift<>@RequestedShift RETURN;
 IF EXISTS (SELECT 1 FROM dbo.POS_TempDayTran WHERE Store_No=@Store AND Ds_PosNo=@Pos) RETURN;
 SELECT ISNULL(Ds_Cashier,N'') AS Cashier, COUNT(Ds_InvoiceNo) AS InvoiceCount,
        MIN(Ds_InvoiceNo) AS InvoiceFrom, MAX(Ds_InvoiceNo) AS InvoiceTo,
-       SUM(ISNULL(Ds_Cash,0)-ISNULL(Ds_Change,0)) AS Cash,
+       SUM(ISNULL(Ds_Cash,0)) AS Cash,
        SUM(ISNULL(Ds_Knet,0)) AS Knet, SUM(ISNULL(Ds_Visa,0)) AS Visa,
        SUM(ISNULL(Ds_Master,0)) AS Mastercard, SUM(ISNULL(Ds_AmEx,0)) AS Amex,
        SUM(ISNULL(Ds_Coupon,0)) AS Coupon, SUM(ISNULL(Ds_RetAmt,0)) AS Returns,

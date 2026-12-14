@@ -1,5 +1,6 @@
 ﻿using POS.Models;
 using System;
+using Microsoft.Reporting.WebForms;
 using System.Collections.Generic;
 using System.Data;
 using System.Data.SqlClient;
@@ -625,33 +626,6 @@ WHERE Custno = @CustomerCode;",
                     }
 
 
-                    string printLayout = "A5";
-
-                    try
-                    {
-                        printLayout = db.Database.SqlQuery<string>(@"
-SELECT TOP 1 ISNULL(Layout, 'A5')
-FROM dbo.POS_AppSetup
-WHERE LTRIM(RTRIM(store_code)) = @StoreCode
-  AND PosNo = @PosNo;",
-                            new SqlParameter("@StoreCode", resolvedStoreCode),
-                            new SqlParameter("@PosNo", returnPosNo)
-                        ).FirstOrDefault();
-
-                        if (string.IsNullOrWhiteSpace(printLayout))
-                            printLayout = "A5";
-                    }
-                    catch
-                    {
-                        // Layout issue se saved return rollback nahi hoga.
-                        printLayout = "A5";
-                    }
-
-                    bool isReceipt = !printLayout.Trim().Equals(
-                        "A5",
-                        StringComparison.OrdinalIgnoreCase
-                    );
-
                     db.Database.ExecuteSqlCommand("EXEC dbo.usp_InventoryAssertChanged @Enforce=0;");
                     POS.Services.PausedAccountsPosting.AssignSalesFinancialYear(db, resolvedStoreCode, returnPosNo, returnInvoiceNo);
                     // Automatic Accounts posting is temporarily paused.
@@ -670,22 +644,12 @@ WHERE LTRIM(RTRIM(store_code)) = @StoreCode
                         returnInvoiceNo = returnInvoiceNo,
                         refundAmount = refundTotal,
 
-                        printUrl = isReceipt
-        ? Url.Action("OpenReceipt", "Sales", new
-        {
-            storeno = resolvedStoreCode,
-            posno = returnPosNo,
-            invno = returnInvoiceNo
-        })
-        : Url.Action("PrintReturnInvoiceA5", "SalesReturn", new
-        {
-            storeNo = resolvedStoreCode,
-            posNo = returnPosNo,
-            invoiceNo = returnInvoiceNo
-        }),
-
-                        isReceipt = isReceipt,
-
+                        printUrl = Url.Action("PrintReturnReceipt", "SalesReturn", new
+                        {
+                            storeCode = resolvedStoreCode,
+                            returnPosNo,
+                            returnInvoiceNo
+                        }),
                         nextInvoiceNo =
         GetNextInvoicePreview(
             resolvedStoreCode,
@@ -713,6 +677,43 @@ WHERE LTRIM(RTRIM(store_code)) = @StoreCode
                     transaction.Rollback();
                     return Json(new { success = false, message = ex.GetBaseException().Message });
                 }
+            }
+        }
+
+        [HttpGet]
+        public ActionResult PrintReturnReceipt(string storeCode, int returnPosNo, int returnInvoiceNo)
+        {
+            string store;
+            string storeName;
+            string error;
+            int pos;
+            if (!TryResolveStore(storeCode, out store, out storeName, out error) ||
+                !TryResolveReturnPos(store, returnPosNo, out pos, out error))
+                return new HttpStatusCodeResult(403, error);
+
+            var header = db.POS_DayMast.AsNoTracking().SingleOrDefault(x =>
+                x.Store_No == store && x.Ds_PosNo == pos && x.Ds_InvoiceNo == returnInvoiceNo &&
+                x.Ds_Amount < 0 && x.Pre_InvoiceNo > 0 && (x.Ds_Cancel ?? 0) == 0);
+            if (header == null)
+                return HttpNotFound("Sales return invoice not found.");
+
+            var rows = db.Database.SqlQuery<PrintInvoice>(InvoiceReprintController.ReceiptSql,
+                new SqlParameter("@HeaderId", header.id),
+                new SqlParameter("@StoreNo", store),
+                new SqlParameter("@PosNo", pos),
+                new SqlParameter("@InvoiceNo", returnInvoiceNo)).ToList();
+            if (rows.Count == 0)
+                return HttpNotFound("Return invoice details or company setup not found.");
+
+            PrintInvoice.PrepareDiscountPrint(rows);
+            using (var report = new LocalReport())
+            {
+                report.ReportPath = Server.MapPath("~/Reports/InvoiceFashionReceipt80mm.rdlc");
+                report.DataSources.Add(new ReportDataSource("DataSet1", rows));
+                report.SetParameters(new ReportParameter("ReportParameter1", "Print"));
+                POS.Services.ProfessionalReportHeader.Apply(report, Session);
+                Response.Cache.SetNoStore();
+                return File(report.Render("PDF"), "application/pdf");
             }
         }
 

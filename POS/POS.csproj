@@ -291,6 +291,7 @@
     <Compile Include="Controllers\ItemCreationController.cs" />
     <Compile Include="Controllers\ItemCreationController.Bulk.cs" />
     <Compile Include="Controllers\StoreItemPricesController.cs" />
+    <Compile Include="Controllers\CurrentStockController.cs" />
     <Compile Include="Controllers\PriceCheckerController.cs" />
     <Compile Include="Models\StoreItemPricesPage.cs" />
     <Compile Include="Controllers\ManageController.cs" />
@@ -301,6 +302,8 @@
     <Compile Include="Controllers\SalesController.cs" />
     <Compile Include="Controllers\SalesController.CustomerPayments.cs" />
     <Content Include="Database\AddPosCustomerPayments.sql" />
+    <Content Include="Database\AddCustomerOpeningBalance.sql" />
+    <Content Include="Database\AddCustomerCreditLimit.sql" />
     <Content Include="Views\Sales\CustomerPayments.cshtml" />
     <Compile Include="Controllers\SalesReturnController.cs" />
     <Compile Include="Controllers\StockReportController.cs" />
@@ -1314,6 +1317,9 @@
     <Content Include="Views\ItemCreation\Index.cshtml" />
     <Content Include="Views\ItemCreation\Bulk.cshtml" />
     <Content Include="Views\StoreItemPrices\Index.cshtml" />
+    <Content Include="Views\CurrentStock\Index.cshtml" />
+    <Content Include="Views\CurrentStock\_StockForm.cshtml" />
+    <Content Include="Views\CurrentStock\_StockScript.cshtml" />
     <Content Include="Views\PriceChecker\Index.cshtml" />
     <Content Include="Views\ItemCreation\_ItemListPartial.cshtml" />
     <Content Include="Views\User\Index.cshtml" />

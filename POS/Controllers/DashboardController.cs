@@ -1208,9 +1208,10 @@ VALUES (@CustNo, @Amt, @CustomerName, @MobileNo)";
                             }
                             else
                             {
-                                decimal Shareamt = (Convert.ToDecimal(formdata.Ds_CustBalance) + Convert.ToDecimal(formdata.Ds_Total));
-                                query1 = "UPDATE  POS_ShareHolder SET Purchaseamt ='" + Shareamt + "' WHERE ( Custno = '" + formdata.Ds_CustCode + "')  ";
-                                db.Database.ExecuteSqlCommand(query1);
+                                db.Database.ExecuteSqlCommand(
+                                    "UPDATE dbo.POS_ShareHolder SET Purchaseamt = ISNULL(Purchaseamt, 0) + @Amount WHERE id = @CustomerId;",
+                                    new SqlParameter("@Amount", Convert.ToDecimal(formdata.Ds_Total)),
+                                    new SqlParameter("@CustomerId", custdetails.id));
                                 db.SaveChanges();
                             }
                         }
