@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Data;
 using System.Collections.Generic;
 using System.Data.SqlClient;
@@ -10,6 +10,12 @@ namespace POS.Controllers
 {
     public sealed class CustomerController : Controller
     {
+        private string Caption(string english, string arabic)
+        {
+            return Convert.ToString(Session["lang"]).StartsWith("ar", StringComparison.OrdinalIgnoreCase)
+                ? arabic : english;
+        }
+
         public sealed class AddCustomerForm
         {
             public int? CustomerId { get; set; }
@@ -134,21 +140,21 @@ namespace POS.Controllers
             form.CustomerName = (form.CustomerName ?? "").Trim();
             form.Mobile = (form.Mobile ?? "").Trim();
             if (!form.CustomerId.HasValue && (!form.CustomerNumber.HasValue || form.CustomerNumber.Value <= 0))
-                ModelState.AddModelError("CustomerNumber", "Enter a positive customer number.");
+                ModelState.AddModelError("CustomerNumber", Caption("Enter a positive customer number.", "أدخل رقم عميل أكبر من صفر."));
             if (form.CustomerName.Length == 0 || form.CustomerName.Length > 50)
-                ModelState.AddModelError("CustomerName", "Enter a customer name using up to 50 characters.");
+                ModelState.AddModelError("CustomerName", Caption("Enter a customer name using up to 50 characters.", "أدخل اسم العميل بما لا يتجاوز 50 حرفًا."));
             if (form.Mobile.Length < 5 || form.Mobile.Length > 10 || form.Mobile.Any(c => c < '0' || c > '9'))
-                ModelState.AddModelError("Mobile", "Enter a mobile number of 5 to 10 digits.");
+                ModelState.AddModelError("Mobile", Caption("Enter a mobile number of 5 to 10 digits.", "أدخل رقم جوال من 5 إلى 10 أرقام."));
 
             if (form.OpeningBalance < -999999999999999.999m ||
                 form.OpeningBalance > 999999999999999.999m ||
                 decimal.Round(form.OpeningBalance, 3) != form.OpeningBalance)
-                ModelState.AddModelError("OpeningBalance", "Enter an opening balance with up to 15 whole digits and three decimal places.");
+                ModelState.AddModelError("OpeningBalance", Caption("Enter an opening balance with up to 15 whole digits and three decimal places.", "أدخل رصيدًا افتتاحيًا بحد أقصى 15 رقمًا صحيحًا وثلاث منازل عشرية."));
 
             if (form.CreditLimit.HasValue &&
                 (form.CreditLimit.Value < 0 || form.CreditLimit.Value > 999999999999999.999m ||
                  decimal.Round(form.CreditLimit.Value, 3) != form.CreditLimit.Value))
-                ModelState.AddModelError("CreditLimit", "Enter a non-negative credit limit with up to three decimal places.");
+                ModelState.AddModelError("CreditLimit", Caption("Enter a non-negative credit limit with up to three decimal places.", "أدخل حدًا ائتمانيًا غير سالب وبحد أقصى ثلاث منازل عشرية."));
 
             if (!ModelState.IsValid) return CustomerView(form);
 
@@ -162,7 +168,7 @@ namespace POS.Controllers
                     var customer = form.CustomerId.HasValue ? db.POS_ShareHolder.Find(form.CustomerId.Value) : null;
                     if (form.CustomerId.HasValue && customer == null) return HttpNotFound();
                     if (customer != null && customer.Custno != form.CustomerNumber)
-                        ModelState.AddModelError("CustomerNumber", "Customer number changed. Reload the customer before saving.");
+                        ModelState.AddModelError("CustomerNumber", Caption("Customer number changed. Reload the customer before saving.", "تغير رقم العميل. أعد تحميل بيانات العميل قبل الحفظ."));
 
                     int? number = customer != null ? customer.Custno : form.CustomerNumber;
                     if (customer == null && db.POS_ShareHolder.Any(x => x.Custno == number))
@@ -170,11 +176,11 @@ namespace POS.Controllers
                         if (form.SuggestedNumber == number && next.HasValue)
                             number = next.Value;
                         else
-                            ModelState.AddModelError("CustomerNumber", "This customer number is already in use.");
+                            ModelState.AddModelError("CustomerNumber", Caption("This customer number is already in use.", "رقم العميل مستخدم بالفعل."));
                     }
 
                     if (db.POS_ShareHolder.Any(x => x.id != (form.CustomerId ?? 0) && x.MobileNo.Trim() == form.Mobile))
-                        ModelState.AddModelError("Mobile", "A customer with this mobile number already exists.");
+                        ModelState.AddModelError("Mobile", Caption("A customer with this mobile number already exists.", "يوجد عميل مسجل بهذا الرقم بالفعل."));
 
                     if (ModelState.IsValid)
                     {
@@ -200,8 +206,8 @@ namespace POS.Controllers
                         customer.CreditLimit = form.CreditLimit;
                         db.SaveChanges();
                         transaction.Commit();
-                        TempData["CustomerSaved"] = form.CustomerId.HasValue ? "Customer updated successfully."
-                            : "Customer " + number + " saved successfully.";
+                        TempData["CustomerSaved"] = form.CustomerId.HasValue ? Caption("Customer updated successfully.", "تم تحديث بيانات العميل بنجاح.")
+                            : string.Format(Caption("Customer {0} saved successfully.", "تم حفظ العميل رقم {0} بنجاح."), number);
                         return RedirectToAction("Index", new { search = form.Search, page = form.Page });
                     }
                 }
@@ -210,7 +216,7 @@ namespace POS.Controllers
             {
                 var sqlError = (SqlException)exception.GetBaseException();
                 if (sqlError.Number != 1205 && sqlError.Number != 2601 && sqlError.Number != 2627) throw;
-                ModelState.AddModelError("", "Customer could not be saved because the record changed. Review the values and retry.");
+                ModelState.AddModelError("", Caption("Customer could not be saved because the record changed. Review the values and retry.", "تعذر حفظ العميل بسبب تغيير السجل. راجع البيانات وحاول مرة أخرى."));
 
             }
             return CustomerView(form);

@@ -1497,6 +1497,30 @@ namespace POS.Controllers
             });
         }
 
+        public static string SuggestAccountCode(string accountType, string parentCode, IEnumerable<string> existingCodes)
+        {
+            int typeIndex = Array.IndexOf(AccountTypes.ToArray(), accountType);
+            if (typeIndex < 0) return null;
+
+            bool root = string.IsNullOrEmpty(parentCode);
+            string prefix = root ? (typeIndex + 1).ToString(CultureInfo.InvariantCulture) : parentCode;
+            int digits = root ? 2 : 3;
+            if (prefix.Length + digits > 30) return null;
+
+            int last = 0;
+            foreach (string existing in existingCodes)
+            {
+                if (existing == null || existing.Length != prefix.Length + digits ||
+                    !existing.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+                int serial;
+                if (int.TryParse(existing.Substring(prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out serial))
+                    last = Math.Max(last, serial);
+            }
+
+            return last >= (digits == 2 ? 99 : 999) ? null :
+                prefix + (last + 1).ToString(digits == 2 ? "D2" : "D3", CultureInfo.InvariantCulture);
+        }
+
         [HttpPost, ValidateAntiForgeryToken]
         public ActionResult CreateAccount(int companyId, string code, string nameEn, string nameAr, string accountType, int? parentId, bool isGroup = false, string normalBalance = null, bool isControl = false, string cashBankType = null, string taxTreatment = null)
         {
@@ -1504,18 +1528,28 @@ namespace POS.Controllers
             {
                 Require(AccountTypes.Contains(accountType), "Select a valid account type.");
                 ValidateAccountAttributes(accountType, isGroup, normalBalance, isControl, cashBankType);
+                Require(isGroup || parentId.HasValue, "Select a parent group for a posting account.");
+                string parentCode = null;
                 if (parentId.HasValue)
-                    Require(db.Database.SqlQuery<int>(
-                        "SELECT Id FROM dbo.ACC_Account WHERE CompanyId=@company AND Id=@parent AND IsGroup=1 AND IsActive=1 AND AccountType=@type",
-                        Param("@company", companyId), Param("@parent", parentId), Param("@type", accountType)).Any(),
-                        "Select an active parent group of the same account type.");
+                {
+                    parentCode = db.Database.SqlQuery<string>(
+                        "SELECT Code FROM dbo.ACC_Account WHERE CompanyId=@company AND Id=@parent AND IsGroup=1 AND IsActive=1 AND AccountType=@type",
+                        Param("@company", companyId), Param("@parent", parentId), Param("@type", accountType)).SingleOrDefault();
+                    Require(parentCode != null, "Select an active parent group of the same account type.");
+                }
+
+                string accountCode = string.IsNullOrWhiteSpace(code)
+                    ? SuggestAccountCode(accountType, parentCode, db.Database.SqlQuery<string>(
+                        "SELECT Code FROM dbo.ACC_Account WHERE CompanyId=@company", Param("@company", companyId)).ToList())
+                    : Text(code, 30);
+                Require(accountCode != null, "No automatic code is available. Enter a unique account code.");
                 var id = db.Database.SqlQuery<int>(
                     @"INSERT dbo.ACC_Account(CompanyId,Code,NameEn,NameAr,AccountType,ParentId,IsGroup,NormalBalance,IsControl,CashBankType,TaxTreatment)
                       OUTPUT INSERTED.Id VALUES(@company,@code,@en,@ar,@type,@parent,@group,@balance,@control,@cash,@tax)",
-                    Param("@company", companyId), Param("@code", Text(code, 30)), Param("@en", Text(nameEn, 150)),
+                    Param("@company", companyId), Param("@code", accountCode), Param("@en", Text(nameEn, 150)),
                     Param("@ar", Text(nameAr, 150)), Param("@type", accountType), Param("@parent", parentId), Param("@group", isGroup),
                     Param("@balance", normalBalance), Param("@control", isControl), Param("@cash", cashBankType), Param("@tax", Text(taxTreatment, 80, false))).Single();
-                Audit(db, companyId, "Account", id, "Created", code.Trim());
+                Audit(db, companyId, "Account", id, "Created", accountCode);
                 return null;
             });
         }

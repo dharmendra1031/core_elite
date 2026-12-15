@@ -302,11 +302,13 @@
     <Compile Include="Controllers\SalesController.cs" />
     <Compile Include="Controllers\SalesController.CustomerPayments.cs" />
     <Content Include="Database\AddPosCustomerPayments.sql" />
+    <Content Include="Database\AddCustomerPaymentsToTouchZReading.sql" />
     <Content Include="Database\AddCustomerOpeningBalance.sql" />
     <Content Include="Database\AddCustomerCreditLimit.sql" />
     <Content Include="Views\Sales\CustomerPayments.cshtml" />
     <Compile Include="Controllers\SalesReturnController.cs" />
     <Compile Include="Controllers\StockReportController.cs" />
+    <Compile Include="Controllers\CustomerStatementController.cs" />
     <Compile Include="Controllers\SubgruopController.cs" />
     <Compile Include="Controllers\SupplierController.cs" />
     <Compile Include="Controllers\CustomerController.cs" />
@@ -1334,6 +1336,7 @@
     <Content Include="Views\Report\Salereport.cshtml" />
     <Content Include="Views\Report\ScaleItemReport.cshtml" />
     <Content Include="Views\Report\WholeStockReport.cshtml" />
+    <Content Include="Views\CustomerStatement\Index.cshtml" />
     <Content Include="Views\Report\_GregorianReportDates.cshtml" />
     <Content Include="Views\Report\_ReportDateInputRules.cshtml" />
     <Content Include="Views\Report\PurchaseSaleReport.cshtml" />
@@ -1476,6 +1479,9 @@
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </EmbeddedResource>
     <Content Include="Reports\GeneralLedger.rdlc" />
+    <Content Include="Reports\CustomerStatement.rdlc">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </Content>
     <EmbeddedResource Include="Reports\CreditNoteVoucher.rdlc">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </EmbeddedResource>

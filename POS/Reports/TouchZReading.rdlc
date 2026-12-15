@@ -1,4 +1,4 @@
-<?xml version='1.0' encoding='UTF-8'?>
+﻿<?xml version='1.0' encoding='UTF-8'?>
 <Report xmlns="http://schemas.microsoft.com/sqlserver/reporting/2016/01/reportdefinition" xmlns:rd="http://schemas.microsoft.com/SQLServer/reporting/reportdesigner">
   <AutoRefresh>0</AutoRefresh>
   <DataSources>
@@ -137,6 +137,7 @@
           <DataField>NetSales</DataField>
           <rd:TypeName>System.Decimal</rd:TypeName>
         </Field>
+        <Field Name="DueCollectionAmount"><DataField>DueCollectionAmount</DataField><rd:TypeName>System.Decimal</rd:TypeName></Field>
         <Field Name="Total_ZAmount">
           <DataField>Total_ZAmount</DataField>
           <rd:TypeName>System.Decimal</rd:TypeName>
@@ -2396,7 +2397,7 @@
                   </TablixCells>
                 </TablixRow>
                 <TablixRow>
-                  <Height>8.450cm</Height>
+                  <Height>9.000cm</Height>
                   <TablixCells>
                     <TablixCell>
                       <CellContents>
@@ -3536,6 +3537,36 @@
                                 <Direction>RTL</Direction>
                               </Style>
                             </Textbox>
+                            <Textbox Name="DueCollectionCaption">
+                              <CanGrow>false</CanGrow>
+                              <KeepTogether>true</KeepTogether>
+                              <Paragraphs><Paragraph><TextRuns><TextRun>
+                                <Value>Due payments</Value>
+                                <Style><FontFamily>Arial</FontFamily><FontSize>8pt</FontSize></Style>
+                              </TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs>
+                              <Top>6.150cm</Top><Left>0.000cm</Left><Height>0.480cm</Height><Width>2.550cm</Width>
+                              <Style><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><Direction>LTR</Direction></Style>
+                            </Textbox>
+                            <Textbox Name="DueCollectionValue">
+                              <CanGrow>false</CanGrow>
+                              <KeepTogether>true</KeepTogether>
+                              <Paragraphs><Paragraph><TextRuns><TextRun>
+                                <Value>=First(Fields!DueCollectionAmount.Value, "DataSet1")</Value>
+                                <Style><FontFamily>Arial</FontFamily><FontSize>8pt</FontSize><Format>0.000</Format></Style>
+                              </TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs>
+                              <Top>6.150cm</Top><Left>2.550cm</Left><Height>0.480cm</Height><Width>2.300cm</Width>
+                              <Style><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><Direction>LTR</Direction></Style>
+                            </Textbox>
+                            <Textbox Name="DueCollectionCaptionAr">
+                              <CanGrow>false</CanGrow>
+                              <KeepTogether>true</KeepTogether>
+                              <Paragraphs><Paragraph><TextRuns><TextRun>
+                                <Value>سداد المستحقات</Value>
+                                <Style><FontFamily>Arial</FontFamily><FontSize>8pt</FontSize></Style>
+                              </TextRun></TextRuns><Style><TextAlign>Right</TextAlign></Style></Paragraph></Paragraphs>
+                              <Top>6.150cm</Top><Left>4.850cm</Left><Height>0.480cm</Height><Width>2.550cm</Width>
+                              <Style><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><Direction>RTL</Direction></Style>
+                            </Textbox>
                             <Textbox Name="ReceiptText100">
                               <CanGrow>false</CanGrow>
                               <KeepTogether>true</KeepTogether>
@@ -3556,7 +3587,7 @@
                                   </Style>
                                 </Paragraph>
                               </Paragraphs>
-                              <Top>6.150cm</Top>
+                              <Top>6.700cm</Top>
                               <Left>0.000cm</Left>
                               <Height>0.480cm</Height>
                               <Width>2.550cm</Width>
@@ -3591,7 +3622,7 @@
                                   </Style>
                                 </Paragraph>
                               </Paragraphs>
-                              <Top>6.150cm</Top>
+                              <Top>6.700cm</Top>
                               <Left>2.550cm</Left>
                               <Height>0.480cm</Height>
                               <Width>2.300cm</Width>
@@ -3625,7 +3656,7 @@
                                   </Style>
                                 </Paragraph>
                               </Paragraphs>
-                              <Top>6.150cm</Top>
+                              <Top>6.700cm</Top>
                               <Left>4.850cm</Left>
                               <Height>0.480cm</Height>
                               <Width>2.550cm</Width>
@@ -3640,7 +3671,7 @@
                               </Style>
                             </Textbox>
                             <Line Name="ReceiptLine103">
-                              <Top>6.680cm</Top>
+                              <Top>7.230cm</Top>
                               <Left>0.000cm</Left>
                               <Height>0.000cm</Height>
                               <Width>7.400cm</Width>
@@ -3671,7 +3702,7 @@
                                   </Style>
                                 </Paragraph>
                               </Paragraphs>
-                              <Top>6.800cm</Top>
+                              <Top>7.350cm</Top>
                               <Left>0.000cm</Left>
                               <Height>0.550cm</Height>
                               <Width>2.550cm</Width>
@@ -3703,7 +3734,7 @@
                                   </Style>
                                 </Paragraph>
                               </Paragraphs>
-                              <Top>6.800cm</Top>
+                              <Top>7.350cm</Top>
                               <Left>2.550cm</Left>
                               <Height>0.550cm</Height>
                               <Width>2.300cm</Width>
@@ -3735,7 +3766,7 @@
                                   </Style>
                                 </Paragraph>
                               </Paragraphs>
-                              <Top>6.800cm</Top>
+                              <Top>7.350cm</Top>
                               <Left>4.850cm</Left>
                               <Height>0.550cm</Height>
                               <Width>2.550cm</Width>
@@ -3767,7 +3798,7 @@
                                   </Style>
                                 </Paragraph>
                               </Paragraphs>
-                              <Top>7.350cm</Top>
+                              <Top>7.900cm</Top>
                               <Left>0.000cm</Left>
                               <Height>0.550cm</Height>
                               <Width>2.550cm</Width>
@@ -3799,7 +3830,7 @@
                                   </Style>
                                 </Paragraph>
                               </Paragraphs>
-                              <Top>7.350cm</Top>
+                              <Top>7.900cm</Top>
                               <Left>2.550cm</Left>
                               <Height>0.550cm</Height>
                               <Width>2.300cm</Width>
@@ -3831,7 +3862,7 @@
                                   </Style>
                                 </Paragraph>
                               </Paragraphs>
-                              <Top>7.350cm</Top>
+                              <Top>7.900cm</Top>
                               <Left>4.850cm</Left>
                               <Height>0.550cm</Height>
                               <Width>2.550cm</Width>
@@ -3863,7 +3894,7 @@
                                   </Style>
                                 </Paragraph>
                               </Paragraphs>
-                              <Top>7.900cm</Top>
+                              <Top>8.450cm</Top>
                               <Left>0.000cm</Left>
                               <Height>0.550cm</Height>
                               <Width>2.550cm</Width>
@@ -3895,7 +3926,7 @@
                                   </Style>
                                 </Paragraph>
                               </Paragraphs>
-                              <Top>7.900cm</Top>
+                              <Top>8.450cm</Top>
                               <Left>2.550cm</Left>
                               <Height>0.550cm</Height>
                               <Width>2.300cm</Width>
@@ -3927,7 +3958,7 @@
                                   </Style>
                                 </Paragraph>
                               </Paragraphs>
-                              <Top>7.900cm</Top>
+                              <Top>8.450cm</Top>
                               <Left>4.850cm</Left>
                               <Height>0.550cm</Height>
                               <Width>2.550cm</Width>
@@ -3967,7 +3998,7 @@
             <DataSetName>DataSet1</DataSetName>
             <Top>0.000cm</Top>
             <Left>0.000cm</Left>
-            <Height>23.520cm</Height>
+            <Height>24.070cm</Height>
             <Width>7.400cm</Width>
             <Style>
               <Border>
@@ -3976,7 +4007,7 @@
             </Style>
           </Tablix>
         </ReportItems>
-        <Height>23.520cm</Height>
+        <Height>24.070cm</Height>
         <Style/>
       </Body>
       <Width>7.400cm</Width>

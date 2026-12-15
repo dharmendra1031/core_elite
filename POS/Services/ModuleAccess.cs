@@ -90,6 +90,7 @@ namespace POS.Services
             { "PurchaseReturn", PosModule.Inventory },
             { "Report", PosModule.Reports },
             { "StockReport", PosModule.Reports },
+            { "CustomerStatement", PosModule.Reports },
             { "Accounts", PosModule.Accounts }
         };
 

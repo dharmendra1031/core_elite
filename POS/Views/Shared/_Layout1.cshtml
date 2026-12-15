@@ -407,6 +407,7 @@
                                     <a class="dropdown-item d-none" href="@Url.Action("ScaleItemReport", "Report")">
                                         @POS.Localization.Content.ScaleItemReport
                                     </a>
+                                    <a class="dropdown-item" href="@Url.Action("Index", "CustomerStatement")">@(isArabic ? "كشف حساب العميل" : "Customer Statement")</a>
                                     <a class="dropdown-item" href="@Url.Action("WholeStockReport", "Report")">
                                         Whole Stock Report
                                     </a>

@@ -1,6 +1,8 @@
-@model POS.Controllers.CustomerController.AddCustomerForm
+﻿@model POS.Controllers.CustomerController.AddCustomerForm
 @{
-    ViewBag.Title = "Customer Master";
+    bool arabic = Convert.ToString(Session["lang"]).StartsWith("ar", StringComparison.OrdinalIgnoreCase);
+    Func<string, string, string> T = (en, ar) => arabic ? ar : en;
+    ViewBag.Title = T("Customer Master", "إدارة العملاء");
     bool editing = Model.CustomerId.HasValue;
     string saved = Convert.ToString(TempData["CustomerSaved"]);
 }
@@ -17,13 +19,14 @@
     .customer-master td { vertical-align: middle; }
     .customer-master .cm-list { max-height: 60vh; overflow: auto; }
     .customer-master .cm-list th { position: sticky; top: 0; z-index: 1; }
+    .customer-master.is-rtl, .customer-master.is-rtl th, .customer-master.is-rtl td { text-align: right; }
 </style>
 
-<main class="customer-master">
+<main class="customer-master @(arabic ? "is-rtl" : "")" dir="@(arabic ? "rtl" : "ltr")" lang="@(arabic ? "ar" : "en")">
     <div class="row">
         <div class="col-lg-4 mb-3">
             <section class="cm-card">
-                <header class="cm-header"><h1 id="customerEditorTitle">@(editing ? "Edit Customer" : "Add Customer")</h1></header>
+                <header class="cm-header"><h1 id="customerEditorTitle">@(editing ? T("Edit Customer", "تعديل العميل") : T("Add Customer", "إضافة عميل"))</h1></header>
                 <div class="p-3">
                     @using (Html.BeginForm("Index", "Customer", FormMethod.Post, new { id = "customerEditor", autocomplete = "off", data_enter_flow = "" }))
                     {
@@ -34,23 +37,23 @@
                         @Html.HiddenFor(m => m.Page)
                         @Html.ValidationSummary(true, "", new { @class = "text-danger" })
                         <div class="form-group">
-                            @Html.LabelFor(m => m.CustomerNumber, "Customer No.")
+                            @Html.LabelFor(m => m.CustomerNumber, T("Customer No.", "رقم العميل"))
                             @Html.TextBoxFor(m => m.CustomerNumber, new { @class = "form-control", inputmode = "numeric", required = "required", data_lookup_url = Url.Action("FindByNumber"), aria_describedby = "customerLookupStatus" })
                             @Html.ValidationMessageFor(m => m.CustomerNumber, "", new { @class = "text-danger" })
                             <div id="customerLookupStatus" role="status" class="small text-danger"></div>
                         </div>
                         <div class="form-group">
-                            @Html.LabelFor(m => m.CustomerName, "Customer Name")
+                            @Html.LabelFor(m => m.CustomerName, T("Customer Name", "اسم العميل"))
                             @Html.TextBoxFor(m => m.CustomerName, new { @class = "form-control", maxlength = "50", required = "required" })
                             @Html.ValidationMessageFor(m => m.CustomerName, "", new { @class = "text-danger" })
                         </div>
                         <div class="form-group">
-                            @Html.LabelFor(m => m.Mobile, "Mobile Number")
+                            @Html.LabelFor(m => m.Mobile, T("Mobile Number", "رقم الجوال"))
                             @Html.TextBoxFor(m => m.Mobile, new { @class = "form-control", type = "tel", maxlength = "10", required = "required" })
                             @Html.ValidationMessageFor(m => m.Mobile, "", new { @class = "text-danger" })
                         </div>
                         <div class="form-group">
-                            @Html.LabelFor(m => m.OpeningBalance, "Opening Balance (KD)")
+                            @Html.LabelFor(m => m.OpeningBalance, T("Opening Balance (KD)", "الرصيد الافتتاحي (د.ك)"))
                             @if (Model.OpeningBalanceLocked)
                             {
                                 @Html.TextBoxFor(m => m.OpeningBalance, "{0:0.000}", new { @class = "form-control", @readonly = "readonly", aria_describedby = "openingBalanceStatus" })
@@ -59,18 +62,18 @@
                             {
                                 @Html.TextBoxFor(m => m.OpeningBalance, "{0:0.000}", new { @class = "form-control", inputmode = "decimal", data_select_on_enter = "", aria_describedby = "openingBalanceStatus" })
                             }
-                            <div id="openingBalanceStatus" class="small text-muted">@(Model.OpeningBalanceLocked ? "Opening balance is locked after the first invoice." : "")</div>
+                            <div id="openingBalanceStatus" class="small text-muted">@(Model.OpeningBalanceLocked ? T("Opening balance is locked after the first invoice.", "يُقفل الرصيد الافتتاحي بعد إصدار أول فاتورة.") : "")</div>
                             @Html.ValidationMessageFor(m => m.OpeningBalance, "", new { @class = "text-danger" })
                         </div>
                         <div class="form-group">
-                            @Html.LabelFor(m => m.CreditLimit, "Credit Limit (KD)")
+                            @Html.LabelFor(m => m.CreditLimit, T("Credit Limit (KD)", "الحد الائتماني (د.ك)"))
                             @Html.TextBoxFor(m => m.CreditLimit, "{0:0.000}", new { @class = "form-control", inputmode = "decimal", data_select_on_enter = "", aria_describedby = "creditLimitHelp" })
-                            <small id="creditLimitHelp" class="form-text text-muted">Blank allows unlimited credit. Zero disables credit sales.</small>
+                            <small id="creditLimitHelp" class="form-text text-muted">@T("Blank allows unlimited credit. Zero disables credit sales.", "اترك الحقل فارغًا لائتمان غير محدود. الصفر يمنع البيع الآجل.")</small>
                             @Html.ValidationMessageFor(m => m.CreditLimit, "", new { @class = "text-danger" })
                         </div>
-                        <div class="d-flex justify-content-end">
-                            <a href="@Url.Action("Index", new { search = Model.Search, page = Model.Page })" class="btn btn-outline-secondary mr-2">Clear</a>
-                            <button type="submit" class="btn btn-success">@(editing ? "Update Customer" : "Save Customer")</button>
+                        <div class="d-flex justify-content-end" style="gap: .5rem">
+                            <a href="@Url.Action("Index", new { search = Model.Search, page = Model.Page })" class="btn btn-outline-secondary">@T("Clear", "مسح")</a>
+                            <button type="submit" class="btn btn-success">@(editing ? T("Update Customer", "تحديث العميل") : T("Save Customer", "حفظ العميل"))</button>
                         </div>
                     }
                 </div>
@@ -78,27 +81,27 @@
         </div>
         <div class="col-lg-8 mb-3">
             <section class="cm-card">
-                <header class="cm-header"><h2>Customer List</h2></header>
+                <header class="cm-header"><h2>@T("Customer List", "قائمة العملاء")</h2></header>
                 <div class="p-3">
                     @using (Html.BeginForm("Index", "Customer", FormMethod.Get, new { @class = "cm-search", role = "search" }))
                     {
-                        <label for="customerListSearch" class="sr-only">Search customers</label>
+                        <label for="customerListSearch" class="sr-only">@T("Search customers", "البحث عن العملاء")</label>
                         <input type="search" id="customerListSearch" name="search" class="form-control"
-                               value="@Model.Search" placeholder="Search by customer no., name or mobile" maxlength="100" />
+                               value="@Model.Search" placeholder="@T("Search by customer no., name or mobile", "ابحث برقم العميل أو الاسم أو الجوال")" maxlength="100" />
                         if (editing) { <input type="hidden" name="customerId" value="@Model.CustomerId" /> }
-                        <button type="submit" class="btn btn-info">Search</button>
+                        <button type="submit" class="btn btn-info">@T("Search", "بحث")</button>
                         if (!string.IsNullOrEmpty(Model.Search))
                         {
-                            <a href="@Url.Action("Index", new { customerId = Model.CustomerId })" class="btn btn-outline-secondary">Reset Search</a>
+                            <a href="@Url.Action("Index", new { customerId = Model.CustomerId })" class="btn btn-outline-secondary">@T("Reset Search", "إعادة ضبط البحث")</a>
                         }
                     }
                     <div class="table-responsive cm-list">
                         <table class="table table-striped table-hover table-sm mb-0">
-                            <thead><tr><th scope="col">Customer No.</th><th scope="col">Customer Name</th><th scope="col">Mobile Number</th><th scope="col">Opening Balance (KD)</th><th scope="col">Purchases (KD)</th><th scope="col">Credit Limit (KD)</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+                            <thead><tr><th scope="col">@T("Customer No.", "رقم العميل")</th><th scope="col">@T("Customer Name", "اسم العميل")</th><th scope="col">@T("Mobile Number", "رقم الجوال")</th><th scope="col">@T("Opening Balance (KD)", "الرصيد الافتتاحي (د.ك)")</th><th scope="col">@T("Purchases (KD)", "المشتريات (د.ك)")</th><th scope="col">@T("Credit Limit (KD)", "الحد الائتماني (د.ك)")</th><th scope="col"><span class="sr-only">@T("Actions", "الإجراءات")</span></th></tr></thead>
                             <tbody>
                                 @if (Model.Customers.Count == 0)
                                 {
-                                    <tr><td colspan="7" class="text-center text-muted py-3">No customers found.</td></tr>
+                                    <tr><td colspan="7" class="text-center text-muted py-3">@T("No customers found.", "لم يتم العثور على عملاء.")</td></tr>
                                 }
                                 @foreach (var customer in Model.Customers)
                                 {
@@ -108,8 +111,8 @@
                                         <td><bdi>@customer.MobileNo</bdi></td>
                                         <td><bdi>@customer.OpeningBalance.ToString("0.000")</bdi></td>
                                         <td><bdi>@customer.Purchaseamt.GetValueOrDefault().ToString("0.000")</bdi></td>
-                                        <td><bdi>@(customer.CreditLimit?.ToString("0.000") ?? "Unlimited")</bdi></td>
-                                        <td class="text-right"><a class="btn btn-sm btn-outline-info" href="@Url.Action("Index", new { customerId = customer.id, search = Model.Search, page = Model.Page })">Edit</a></td>
+                                        <td><bdi>@(customer.CreditLimit?.ToString("0.000") ?? T("Unlimited", "غير محدود"))</bdi></td>
+                                        <td class="text-right"><a class="btn btn-sm btn-outline-info" href="@Url.Action("Index", new { customerId = customer.id, search = Model.Search, page = Model.Page })">@T("Edit", "تعديل")</a></td>
                                     </tr>
                                 }
                             </tbody>
@@ -117,15 +120,15 @@
                     </div>
                     @if (Model.TotalPages > 1)
                     {
-                        <nav class="d-flex align-items-center justify-content-end mt-3" aria-label="Customer list pages">
+                        <nav class="d-flex align-items-center justify-content-end mt-3" aria-label="@T("Customer list pages", "صفحات قائمة العملاء")">
                             @if (Model.Page > 1)
                             {
-                                <a class="btn btn-sm btn-outline-secondary" href="@Url.Action("Index", new { search = Model.Search, page = Model.Page - 1, customerId = Model.CustomerId })">Previous</a>
+                                <a class="btn btn-sm btn-outline-secondary" href="@Url.Action("Index", new { search = Model.Search, page = Model.Page - 1, customerId = Model.CustomerId })">@T("Previous", "السابق")</a>
                             }
-                            <span class="mx-2">Page @Model.Page of @Model.TotalPages</span>
+                            <span class="mx-2">@string.Format(T("Page {0} of {1}", "الصفحة {0} من {1}"), Model.Page, Model.TotalPages)</span>
                             @if (Model.Page < Model.TotalPages)
                             {
-                                <a class="btn btn-sm btn-outline-secondary" href="@Url.Action("Index", new { search = Model.Search, page = Model.Page + 1, customerId = Model.CustomerId })">Next</a>
+                                <a class="btn btn-sm btn-outline-secondary" href="@Url.Action("Index", new { search = Model.Search, page = Model.Page + 1, customerId = Model.CustomerId })">@T("Next", "التالي")</a>
                             }
                         </nav>
                     }
@@ -161,11 +164,11 @@
                 }
                 balance.readOnly = found && customer.openingBalanceLocked;
                 balance.toggleAttribute('data-select-on-enter', !balance.readOnly);
-                balanceStatus.textContent = balance.readOnly ? 'Opening balance is locked after the first invoice.' : '';
+                balanceStatus.textContent = balance.readOnly ? @Html.Raw(HttpUtility.JavaScriptStringEncode(T("Opening balance is locked after the first invoice.", "يُقفل الرصيد الافتتاحي بعد إصدار أول فاتورة."), true)) : '';
                 boundNumber = found ? requested : null;
                 customerId.value = found ? customer.id : '';
-                title.textContent = found ? 'Edit Customer' : 'Add Customer';
-                save.textContent = found ? 'Update Customer' : 'Save Customer';
+                title.textContent = found ? @Html.Raw(HttpUtility.JavaScriptStringEncode(T("Edit Customer", "تعديل العميل"), true)) : @Html.Raw(HttpUtility.JavaScriptStringEncode(T("Add Customer", "إضافة عميل"), true));
+                save.textContent = found ? @Html.Raw(HttpUtility.JavaScriptStringEncode(T("Update Customer", "تحديث العميل"), true)) : @Html.Raw(HttpUtility.JavaScriptStringEncode(T("Save Customer", "حفظ العميل"), true));
             }
 
             function scheduleLookup() {
@@ -191,8 +194,8 @@
                         .fail(function (response) {
                             if (version !== lookupVersion) return;
                             status.textContent = response.status === 409
-                                ? 'Multiple customers have this number. Select the customer from the list.'
-                                : 'Customer lookup failed. Check the number and try again.';
+                                ? @Html.Raw(HttpUtility.JavaScriptStringEncode(T("Multiple customers have this number. Select the customer from the list.", "هذا الرقم مرتبط بأكثر من عميل. اختر العميل من القائمة."), true))
+                                : @Html.Raw(HttpUtility.JavaScriptStringEncode(T("Customer lookup failed. Check the number and try again.", "تعذر البحث عن العميل. تحقق من الرقم وحاول مرة أخرى."), true));
                         });
                 }, 250);
             }

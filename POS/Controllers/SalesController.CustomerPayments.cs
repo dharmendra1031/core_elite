@@ -288,11 +288,18 @@ SELECT Id FROM dbo.POS_CustomerPayment WHERE RequestId=@request AND StoreCode=@s
                         }
 
                         receipt = db.Database.SqlQuery<int>(@"
-INSERT dbo.POS_CustomerPayment(RequestId,StoreCode,CustomerId,Amount,Method,Cashier)
-OUTPUT inserted.Id VALUES(@request,@store,@customer,@amount,@method,@cashier);",
+DECLARE @shift int;
+IF @pos > 0
+    SELECT @shift = ISNULL(MAX(Ds_RecNo), 0) + 1
+    FROM dbo.POS_DaySummary WITH (UPDLOCK, HOLDLOCK)
+    WHERE Store_No = @store AND Ds_PosNo = @pos;
+
+INSERT dbo.POS_CustomerPayment(RequestId,StoreCode,CustomerId,Amount,Method,Cashier,CollectionPosNo,CollectionShiftNo)
+OUTPUT inserted.Id VALUES(@request,@store,@customer,@amount,@method,@cashier,NULLIF(@pos,0),@shift);",
                             new SqlParameter("@request", requestId), new SqlParameter("@store", store),
                             new SqlParameter("@customer", customerId), new SqlParameter("@amount", applied.Values.Sum()),
-                            new SqlParameter("@method", method), new SqlParameter("@cashier", cashier)).Single();
+                            new SqlParameter("@method", method), new SqlParameter("@cashier", cashier),
+                            new SqlParameter("@pos", GetPosNo())).Single();
                         foreach (var entry in applied)
                             db.Database.ExecuteSqlCommand(@"
 INSERT dbo.POS_CustomerPaymentAllocation(PaymentId,InvoiceId,Amount) VALUES(@payment,@invoice,@amount);",
