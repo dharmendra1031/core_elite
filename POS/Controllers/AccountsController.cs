@@ -232,6 +232,18 @@ namespace POS.Controllers
                     {
                         model.EditAccount = model.ChartAccounts.SingleOrDefault(a => a.Id == editAccountId.Value);
                         if (model.EditAccount == null) return HttpNotFound();
+                        if (!model.EditAccount.IsGroup)
+                        {
+                            ViewData["AccountBalances"] = db.Database.SqlQuery<LedgerAccount>(@"
+SELECT CONVERT(decimal(28,3), COALESCE(SUM(CASE WHEN j.VoucherType = 'Opening' THEN l.Debit-l.Credit END), 0)) AS Opening,
+       CONVERT(decimal(28,3), COALESCE(SUM(CASE WHEN j.VoucherType <> 'Opening' THEN l.Debit END), 0)) AS Debit,
+       CONVERT(decimal(28,3), COALESCE(SUM(CASE WHEN j.VoucherType <> 'Opening' THEN l.Credit END), 0)) AS Credit
+FROM dbo.ACC_JournalLine l
+JOIN dbo.ACC_Journal j ON j.CompanyId=l.CompanyId AND j.Id=l.JournalId
+WHERE l.CompanyId=@company AND l.AccountId=@account AND j.IsPosted=1 AND j.JournalDate<=@today",
+                                Param("@company", model.Company.Id), Param("@account", model.EditAccount.Id),
+                                DateParam("@today", DateTime.Today)).Single();
+                        }
                     }
                 }
                 if ((section == "journals" || section == "receipts" || section == "payments" || section == "contras" || section == "debitnotes" || section == "creditnotes") && journalId.HasValue && model.Journal == null) return HttpNotFound();

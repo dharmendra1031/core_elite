@@ -454,21 +454,87 @@
                     @Html.AntiForgeryToken()
                     <input type="hidden" name="companyId" value="@companyId" />
                     if (edit != null) { <input type="hidden" name="accountId" value="@edit.Id" /> }
-                    <div class="form-row">
-                        <div class="form-group col-md-2"><label for="code">@tr("Code", "الرمز")</label><input class="form-control" id="code" name="code" dir="ltr" maxlength="30" value="@(edit == null ? "" : edit.Code)" readonly="@(edit != null ? "readonly" : null)" />@if (edit == null) { <small class="form-text text-muted">@tr("Leave blank to use the suggested code.", "اترك الحقل فارغًا لاستخدام الرمز المقترح.")</small> }</div>
-                        <div class="form-group col-md-5"><label for="nameEn">@tr("English name", "الاسم بالإنجليزية")</label><input class="form-control" id="nameEn" name="nameEn" maxlength="150" value="@(edit == null ? "" : edit.NameEn)" required /></div>
-                        <div class="form-group col-md-5"><label for="nameAr">@tr("Arabic name", "الاسم بالعربية")</label><input class="form-control" id="nameAr" name="nameAr" dir="rtl" maxlength="150" value="@(edit == null ? "" : edit.NameAr)" required /></div>
-                    </div>
-                    <div class="form-row">
-                        <div class="form-group col-md-3"><label for="accountType">@tr("Account type", "نوع الحساب")</label><select class="form-control" name="accountType" id="accountType" disabled="@(edit != null ? "disabled" : null)">@foreach (var t in AccountsController.AccountTypes) { <option value="@t" data-next-code="@(edit == null ? AccountsController.SuggestAccountCode(t, null, existingCodes) : null)" selected="@(edit != null && edit.AccountType == t ? "selected" : null)">@typeNames[t]</option> }</select></div>
-                        <div class="form-group col-md-5"><label for="parentId">@tr("Parent group", "المجموعة الرئيسية")</label><select class="form-control" name="parentId" id="parentId" disabled="@(edit != null ? "disabled" : null)"><option value="">@tr("Root / no parent", "جذر / دون مجموعة")</option>@foreach (var a in chart.Where(a => a.IsGroup && (a.IsActive || (edit != null && edit.ParentId == a.Id)))) { <option value="@a.Id" data-type="@a.AccountType" data-next-code="@(edit == null ? AccountsController.SuggestAccountCode(a.AccountType, a.Code, existingCodes) : null)" selected="@(edit != null && edit.ParentId == a.Id ? "selected" : null)">@a.Code — @(arabic ? a.NameAr : a.NameEn)</option> }</select></div>
-                        <div class="form-group col-md-2"><label for="normalBalance">@tr("Normal balance", "طبيعة الرصيد")</label><select class="form-control" id="normalBalance" name="normalBalance"><option value="Debit" selected="@(edit == null || edit.NormalBalance == "Debit" ? "selected" : null)">@tr("Debit", "مدين")</option><option value="Credit" selected="@(edit != null && edit.NormalBalance == "Credit" ? "selected" : null)">@tr("Credit", "دائن")</option></select></div>
-                        <div class="form-group col-md-2"><label for="cashBankType">@tr("Cash / bank", "نقد / بنك")</label><select class="form-control" name="cashBankType" id="cashBankType"><option value="None">@tr("None", "لا يوجد")</option><option value="Cash" selected="@(edit != null && edit.CashBankType == "Cash" ? "selected" : null)">@tr("Cash", "نقد")</option><option value="Bank" selected="@(edit != null && edit.CashBankType == "Bank" ? "selected" : null)">@tr("Bank", "بنك")</option></select></div>
-                    </div>
-                    <div class="form-row align-items-end">
-                        <div class="form-group col-md-4"><label for="taxTreatment">@tr("Tax treatment (optional)", "المعاملة الضريبية (اختياري)")</label><input class="form-control" name="taxTreatment" id="taxTreatment" maxlength="80" value="@(edit == null ? "" : edit.TaxTreatment)" /></div>
-                        <div class="form-group col-md-4"><label>@tr("Classification", "التصنيف")</label><div><label class="accounts-check"><input type="checkbox" id="isGroup" name="isGroup" value="true" checked="@(edit == null || edit.IsGroup ? "checked" : null)" disabled="@(edit != null ? "disabled" : null)" /> @tr("Account group", "مجموعة حسابات")</label><label class="accounts-check"><input type="checkbox" id="isControl" name="isControl" value="true" checked="@(edit != null && edit.IsControl ? "checked" : null)" /> @tr("Control account", "حساب رقابي")</label></div></div>
-                        <div class="form-group col-md-4 accounts-actions"><span class="accounts-status is-neutral">KWD</span><button type="submit" class="btn btn-success">@(edit == null ? tr("Add account", "إضافة حساب") : tr("Save changes", "حفظ التغييرات"))</button>@if (edit != null) { <a class="btn btn-outline-secondary" href="@Url.Action("Index", new { companyId, section = "chart" })">@tr("Cancel", "إلغاء")</a> }</div>
+                    <div class="row">
+                        <div class="col-lg-2 col-xl-1 mb-3 d-flex flex-wrap flex-lg-column align-items-start" style="gap: .4rem">
+                            <a class="btn btn-outline-secondary btn-sm" href="@Url.Action("Index", new { companyId, section = "chart" })">@tr("Exit", "خروج")</a>
+                            @if (Model.Can("COA_ADD"))
+                            {
+                                <a class="btn btn-primary btn-sm" href="@Url.Action("Index", new { companyId, section = "createaccount" })">@tr("New", "جديد")</a>
+                            }
+                            <button type="submit" class="btn btn-success btn-sm">@tr("Save", "حفظ")</button>
+                        </div>
+                        <div class="col-lg-10 col-xl-11">
+                            <div class="form-row">
+                                <div class="form-group col-md-3"><label for="accountType">@tr("Account type", "نوع الحساب")</label><select class="form-control" name="accountType" id="accountType" required disabled="@(edit != null ? "disabled" : null)">@if (edit == null) { <option value="">@tr("Select account type", "اختر نوع الحساب")</option> }@foreach (var t in AccountsController.AccountTypes) { <option value="@t" data-next-code="@(edit == null ? AccountsController.SuggestAccountCode(t, null, existingCodes) : null)" selected="@(edit != null && edit.AccountType == t ? "selected" : null)">@typeNames[t]</option> }</select></div>
+                                <div class="form-group col-md-2">
+                                    <label for="isMainAccount">@tr("Main Account", "حساب رئيسي")</label>
+                                    <select class="form-control" id="isMainAccount" disabled="@(edit != null ? "disabled" : null)">
+                                        <option value="yes" selected="@(edit == null || !edit.ParentId.HasValue ? "selected" : null)">@tr("Yes", "نعم")</option>
+                                        <option value="no" selected="@(edit != null && edit.ParentId.HasValue ? "selected" : null)">@tr("No", "لا")</option>
+                                    </select>
+                                </div>
+                                <div class="form-group col-md-5"><label for="parentId">@tr("Group Account", "الحساب الرئيسي")</label><select class="form-control" name="parentId" id="parentId" disabled="@(edit != null ? "disabled" : null)"><option value="">@tr("Select group", "اختر المجموعة")</option>@foreach (var a in chart.Where(a => a.IsGroup && (a.IsActive || (edit != null && edit.ParentId == a.Id)))) { <option value="@a.Id" data-type="@a.AccountType" data-level="@(a.Depth + 2)" data-next-code="@(edit == null ? AccountsController.SuggestAccountCode(a.AccountType, a.Code, existingCodes) : null)" selected="@(edit != null && edit.ParentId == a.Id ? "selected" : null)">@a.Code — @(arabic ? a.NameAr : a.NameEn)</option> }</select></div>
+                                <div class="form-group col-md-2">
+                                    <label for="accountSerial">@tr("Account Serial No.", "الرقم التسلسلي للحساب")</label>
+                                    <input class="form-control" id="accountSerial" value="@(edit?.Code)" dir="ltr" readonly />
+                                </div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group col-md-4"><label for="code">@tr("Account No.", "رقم الحساب")</label><input class="form-control" id="code" name="code" dir="ltr" maxlength="30" value="@(edit == null ? "" : edit.Code)" readonly="@(edit != null ? "readonly" : null)" />@if (edit == null) { <small class="form-text text-muted">@tr("Leave blank to use the suggested code.", "اترك الحقل فارغًا لاستخدام الرمز المقترح.")</small> }</div>
+                                <div class="form-group col-md-2">
+                                    <label for="isGroup">@tr("Postable", "قابل للترحيل")</label>
+                                    <select class="form-control" id="isGroup" name="isGroup" disabled="@(edit != null ? "disabled" : null)">
+                                        <option value="true" selected="@(edit == null || edit.IsGroup ? "selected" : null)">@tr("No", "لا")</option>
+                                        <option value="false" selected="@(edit != null && !edit.IsGroup ? "selected" : null)">@tr("Yes", "نعم")</option>
+                                    </select>
+                                </div>
+                                <div class="form-group col-md-2">
+                                    <label for="accountLevel">@tr("Level", "المستوى")</label>
+                                    <input class="form-control" id="accountLevel" value="@(edit == null ? 1 : edit.Depth + 1)" readonly />
+                                </div>
+                                <div class="form-group col-md-2"><label for="cashBankType">@tr("Cash / bank", "نقد / بنك")</label><select class="form-control" name="cashBankType" id="cashBankType"><option value="None">@tr("None", "لا يوجد")</option><option value="Cash" selected="@(edit != null && edit.CashBankType == "Cash" ? "selected" : null)">@tr("Cash", "نقد")</option><option value="Bank" selected="@(edit != null && edit.CashBankType == "Bank" ? "selected" : null)">@tr("Bank", "بنك")</option></select></div>
+                                <div class="form-group col-md-2"><label for="normalBalance">@tr("Normal balance", "طبيعة الرصيد")</label><select class="form-control" id="normalBalance" name="normalBalance"><option value="Debit" selected="@(edit == null || edit.NormalBalance == "Debit" ? "selected" : null)">@tr("Debit", "مدين")</option><option value="Credit" selected="@(edit != null && edit.NormalBalance == "Credit" ? "selected" : null)">@tr("Credit", "دائن")</option></select></div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group col-md-5"><label for="nameEn">@tr("English name", "الاسم بالإنجليزية")</label><input class="form-control" id="nameEn" name="nameEn" maxlength="150" value="@(edit == null ? "" : edit.NameEn)" required /></div>
+                                <div class="form-group col-md-5"><label for="nameAr">@tr("Arabic name", "الاسم بالعربية")</label><input class="form-control" id="nameAr" name="nameAr" dir="rtl" maxlength="150" value="@(edit == null ? "" : edit.NameAr)" required /></div>
+                                <div class="form-group col-md-2 align-self-end">
+                                    <label class="accounts-check"><input type="checkbox" id="isControl" name="isControl" value="true" checked="@(edit != null && edit.IsControl ? "checked" : null)" /> @tr("Control account", "حساب رقابي")</label>
+                                </div>
+                            </div>
+                            <div class="form-row align-items-end">
+                                <div class="form-group col-md-4"><label for="taxTreatment">@tr("Tax treatment (optional)", "المعاملة الضريبية (اختياري)")</label><input class="form-control" name="taxTreatment" id="taxTreatment" maxlength="80" value="@(edit == null ? "" : edit.TaxTreatment)" /></div>
+                                <div class="form-group col-md-2"><span class="accounts-status is-neutral">KWD</span></div>
+                            </div>
+                            <div class="table-responsive">
+                                <table class="table table-sm table-bordered mb-0">
+                                    <thead class="thead-light"><tr>
+                                        <th>@tr("Location", "الموقع")</th>
+                                        <th>@tr("Opening Balance", "الرصيد الافتتاحي")</th>
+                                        <th>@tr("Opening Type", "طبيعة الافتتاحي")</th>
+                                        <th>@tr("Total Debit", "إجمالي المدين")</th>
+                                        <th>@tr("Total Credit", "إجمالي الدائن")</th>
+                                        <th>@tr("Closing Balance", "الرصيد الختامي")</th>
+                                        <th>@tr("Closing Type", "طبيعة الختامي")</th>
+                                    </tr></thead>
+                                    <tbody>
+                                        @if (ViewData["AccountBalances"] is POS.Models.LedgerAccount balances)
+                                        {
+                                            var closing = balances.Opening + balances.Debit - balances.Credit;
+                                            <tr>
+                                                <td>@(arabic ? Model.Company.NameAr : Model.Company.NameEn)</td>
+                                                <td>@Math.Abs(balances.Opening).ToString("0.000")</td>
+                                                <td>@(balances.Opening == 0 ? "-" : balances.Opening > 0 ? tr("Debit", "مدين") : tr("Credit", "دائن"))</td>
+                                                <td>@balances.Debit.ToString("0.000")</td>
+                                                <td>@balances.Credit.ToString("0.000")</td>
+                                                <td>@Math.Abs(closing).ToString("0.000")</td>
+                                                <td>@(closing == 0 ? "-" : closing > 0 ? tr("Debit", "مدين") : tr("Credit", "دائن"))</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
                     </div>
                     if (edit != null) { <p class="accounts-help">@tr("Code, type and parent are preserved to protect existing financial records.", "يتم الحفاظ على الرمز والنوع والمجموعة الرئيسية لحماية السجلات المالية الحالية.")</p> }
                 }
@@ -539,19 +605,43 @@
                 (function () {
                     var type = document.getElementById('accountType'), parent = document.getElementById('parentId'), group = document.getElementById('isGroup'), cash = document.getElementById('cashBankType'), control = document.getElementById('isControl');
                     if (!type || !parent || !group || !cash || !control) { return; }
-                    var code = document.getElementById('code');
-                    function showCodeSuggestion() {
-                        if (code.readOnly) return;
-                        var source = parent.value ? parent.options[parent.selectedIndex] : type.options[type.selectedIndex];
-                        code.placeholder = source.getAttribute('data-next-code') || '';
-                        parent.required = !group.checked;
-                    }
+                    var code = document.getElementById('code'), main = document.getElementById('isMainAccount');
+                    var serial = document.getElementById('accountSerial'), level = document.getElementById('accountLevel');
                     function filterParents() { if (parent.disabled) return; Array.prototype.forEach.call(parent.options, function (o) { if (o.value) { o.hidden = o.getAttribute('data-type') !== type.value; o.disabled = o.hidden; } }); if (parent.options[parent.selectedIndex] && parent.options[parent.selectedIndex].disabled) parent.value = ''; }
-                    function classify() { var blocked = group.checked || type.value !== 'Asset'; if (blocked) cash.value = 'None'; cash.options[1].disabled = blocked; cash.options[2].disabled = blocked; if (group.checked) control.checked = false; control.disabled = group.checked; }
-                    type.addEventListener('change', function () { document.getElementById('normalBalance').value = type.value === 'Asset' || type.value === 'Expense' ? 'Debit' : 'Credit'; filterParents(); classify(); showCodeSuggestion(); });
-                    parent.addEventListener('change', showCodeSuggestion);
-                    group.addEventListener('change', function () { classify(); showCodeSuggestion(); });
-                    filterParents(); classify(); showCodeSuggestion();
+                    function refreshAccountFields() {
+                        var root = main.value === 'yes';
+                        parent.closest('.form-group').hidden = root;
+                        if (!code.readOnly) {
+                            if (root) { parent.value = ''; group.value = 'true'; }
+                            group.options[1].disabled = root;
+                            parent.required = !root;
+                            filterParents();
+                            var selectedParent = parent.options[parent.selectedIndex];
+                            var source = root ? type.options[type.selectedIndex] : selectedParent;
+                            serial.value = source ? source.getAttribute('data-next-code') || '' : '';
+                            code.placeholder = serial.value;
+                            level.value = root ? '1' : (selectedParent ? selectedParent.getAttribute('data-level') || '' : '');
+                        }
+                        var isGroup = group.value === 'true';
+                        var blocked = isGroup || type.value !== 'Asset';
+                        if (blocked) cash.value = 'None';
+                        cash.options[1].disabled = blocked;
+                        cash.options[2].disabled = blocked;
+                        if (isGroup) control.checked = false;
+                        control.disabled = isGroup;
+                    }
+                    type.addEventListener('change', function () {
+                        document.getElementById('normalBalance').value = type.value === 'Asset' || type.value === 'Expense' ? 'Debit' : 'Credit';
+                        refreshAccountFields();
+                    });
+                    main.addEventListener('change', function () {
+                        group.value = main.value === 'yes' ? 'true' : 'false';
+                        refreshAccountFields();
+                        if (main.value === 'no') parent.focus();
+                    });
+                    parent.addEventListener('change', refreshAccountFields);
+                    group.addEventListener('change', refreshAccountFields);
+                    refreshAccountFields();
                 })();
             </script>
             }
