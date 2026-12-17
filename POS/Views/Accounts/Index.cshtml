@@ -1202,3 +1202,40 @@
         });
     })();
 </script>
+
+<script>
+    (function () {
+        var voucherNumber = document.getElementById('journalVoucherNumber');
+        if (!voucherNumber) return;
+        var form = voucherNumber.form;
+        var previewUrl = voucherNumber.getAttribute('data-preview-url');
+        if (previewUrl) {
+            var voucherDate = document.getElementById('journalDate');
+            var previewVersion = 0;
+            var previewTimer;
+            function refreshPreview() {
+                var date = voucherDate.value;
+                var version = ++previewVersion;
+                clearTimeout(previewTimer);
+                voucherNumber.value = '';
+                if (!/^\d{2}-\d{2}-\d{4}$/.test(date)) return;
+                previewTimer = setTimeout(function () {
+                    var url = new URL(previewUrl, window.location.href);
+                    url.searchParams.set('journalDate', date);
+                    fetch(url, { cache: 'no-store' })
+                        .then(function (response) { return response.ok ? response.json() : null; })
+                        .then(function (preview) {
+                            if (version === previewVersion && date === voucherDate.value)
+                                voucherNumber.value = preview && preview.number || '';
+                        })
+                        .catch(function () { /* Saving still assigns the voucher number. */ });
+                }, 200);
+            }
+            voucherDate.addEventListener('input', refreshPreview);
+            document.addEventListener('DOMContentLoaded', function () {
+                window.jQuery(voucherDate).on('change changeDate clearDate', refreshPreview);
+            });
+            form.addEventListener('reset', function () { setTimeout(refreshPreview, 0); });
+        }
+    })();
+</script>

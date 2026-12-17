@@ -1644,6 +1644,7 @@
     <Content Include="Database\CorrectDebitNoteVoucher.sql" />
     <Content Include="Database\AddCreditNoteVoucher.sql" />
     <Content Include="Database\AddGeneralLedger.sql" />
+    <Content Include="Database\AddJournalManualReference.sql" />
     <Content Include="Database\AddCashBankBook.sql" />
     <Content Include="Database\AddAccountsReceivableFoundation.sql" />
     <Content Include="Database\AddCustomerOpeningBalance.sql" />

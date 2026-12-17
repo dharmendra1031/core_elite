@@ -65,7 +65,7 @@ namespace POS.Controllers
                     model.SelectedRoleId = roleId;
                     model.EditJournal = (section == "journals" || section == "receipts" || section == "payments" || section == "contras" || section == "debitnotes" || section == "creditnotes") && editJournal && journalId.HasValue;
                     model.VoucherSearch = (voucherSearch ?? "").Trim();
-                    if (model.VoucherSearch.Length > 50) return new HttpStatusCodeResult(400);
+                    if (model.VoucherSearch.Length > (section == "receipts" || section == "payments" ? 100 : 50)) return new HttpStatusCodeResult(400);
                     model.VoucherFilter = section == "journals" ? voucherFilter ?? "" : "";
                     if (model.VoucherFilter != "" && model.VoucherFilter != "Journal" &&
                         model.VoucherFilter != "Sales" && model.VoucherFilter != "SalesReturn" &&
@@ -194,6 +194,14 @@ namespace POS.Controllers
                         ViewData["LedgerAccountId"] = ledgerAccountId;
                     }
                     LoadSection(db, model, journalId);
+                    if (section == "journals" && !journalId.HasValue && model.Can("JV_ADD"))
+                        ViewData["JournalVoucherPreview"] = ReadVoucherNumberPreview(db, model.Company.Id, DateTime.Today, "Journal");
+                    if (section == "receipts" && !journalId.HasValue && model.Can("RV_ADD"))
+                        ViewData["JournalVoucherPreview"] = ReadVoucherNumberPreview(db, model.Company.Id, DateTime.Today, "Receipt");
+                    if (section == "payments" && !journalId.HasValue && model.Can("PV_ADD"))
+                        ViewData["JournalVoucherPreview"] = ReadVoucherNumberPreview(db, model.Company.Id, DateTime.Today, "Payment");
+                    if (section == "contras" && !journalId.HasValue && model.Can("CV_ADD"))
+                        ViewData["JournalVoucherPreview"] = ReadVoucherNumberPreview(db, model.Company.Id, DateTime.Today, "Contra");
                     if ((section == "receipts" || section == "payments" || section == "contras" || section == "debitnotes" || section == "creditnotes") && (!journalId.HasValue || model.EditJournal))
                         {
                         var classified = db.Database.SqlQuery<ReceiptAccountClass>("SELECT Id, AccountType FROM dbo.ACC_Account WHERE CompanyId=@company AND IsActive=1 AND IsGroup=0 AND CashBankType IN ('Cash','Bank')",Param("@company",model.Company.Id)).ToList();
@@ -248,7 +256,9 @@ WHERE l.CompanyId=@company AND l.AccountId=@account AND j.IsPosted=1 AND j.Journ
                 }
                 if ((section == "journals" || section == "receipts" || section == "payments" || section == "contras" || section == "debitnotes" || section == "creditnotes") && journalId.HasValue && model.Journal == null) return HttpNotFound();
                 if (model.EditJournal && model.Journal.IsPosted) return new HttpStatusCodeResult(409);
-                if (model.EditJournal) model.DraftVersion = DraftVersion(model.Journal, model.Lines, section == "creditnotes" ? Convert.ToString(ViewData["CreditNoteReference"]) : section == "debitnotes" ? Convert.ToString(ViewData["DebitNoteReference"]) : null);
+                if (model.Journal != null && (section == "journals" || section == "receipts" || section == "payments" || section == "contras"))
+                    ViewData["JournalManualReference"] = ReadJournalManualReference(db, model.Company.Id, model.Journal.Id);
+                if (model.EditJournal) model.DraftVersion = DraftVersion(model.Journal, model.Lines, section == "creditnotes" ? Convert.ToString(ViewData["CreditNoteReference"]) : section == "debitnotes" ? Convert.ToString(ViewData["DebitNoteReference"]) : ViewData["JournalManualReference"] as string);
                 return View("Index", model);
             }
         }
@@ -399,6 +409,12 @@ WHERE l.CompanyId=@company AND l.AccountId=@account AND j.IsPosted=1 AND j.Journ
                 parameters.Add(new ReportParameter("Date", journal.JournalDate.ToString("dd-MM-yyyy",CultureInfo.InvariantCulture)));
                 parameters.Add(new ReportParameter("Status", journal.IsPosted ? (arabic ? "مرحل" : "POSTED") : (arabic ? "مسودة - غير مرحل" : "DRAFT - NOT POSTED")));
                 var printNarration = journal.Narration ?? "";
+                if (!debitNote && !creditNote)
+                {
+                    var manualReference = ReadJournalManualReference(db, companyId, journalId);
+                    if (!string.IsNullOrEmpty(manualReference))
+                        printNarration = (arabic ? "رقم السند اليدوي: " : "Manual voucher no.: ") + manualReference + "\n" + printNarration;
+                }
                 if (debitNote || creditNote)
                 {
                     var reference = creditNote ? ReadCreditNoteReference(db, companyId, journalId) : ReadDebitNoteReference(db, companyId, journalId);
@@ -1258,7 +1274,9 @@ WHERE l.CompanyId=@company AND l.AccountId=@account AND j.IsPosted=1 AND j.Journ
                     model.Journals = db.Database.SqlQuery<AccountingJournal>(
                         @"SELECT Id, JournalDate, VoucherType, Narration, IsPosted, ReversesId, VoucherNo FROM dbo.ACC_Journal
                           WHERE CompanyId=@company AND " + typeFilter + @" AND (@voucherFilter='' OR VoucherType=@voucherFilter)
-                          AND (@search='' OR VoucherNo LIKE @prefix ESCAPE '~' OR Id=TRY_CONVERT(int,@search))
+                          AND (@search='' OR VoucherNo LIKE @prefix ESCAPE '~' OR Id=TRY_CONVERT(int,@search)" +
+                          ((receipt || payment || contra) && model.VoucherSearch.Length > 0 && HasJournalManualReference(db)
+                              ? " OR JournalManualReference LIKE @prefix ESCAPE '~'" : "") + @")
                           ORDER BY Id DESC OFFSET @offset ROWS FETCH NEXT @size ROWS ONLY",
                         Param("@company", companyId), Param("@search", model.VoucherSearch), Param("@voucherFilter", model.VoucherFilter),
                         Param("@prefix", model.VoucherSearch.Replace("~", "~~").Replace("%", "~%").Replace("_", "~_").Replace("[", "~[")+"%"),
@@ -1726,7 +1744,7 @@ WHERE l.CompanyId=@company AND l.AccountId=@account AND j.IsPosted=1 AND j.Journ
         }
 
         [HttpPost, ValidateAntiForgeryToken]
-        public ActionResult SaveJournal(int companyId, string journalDate, string voucherType, string narration, List<AccountingJournalLine> lines, bool printAfterSave = false)
+        public ActionResult SaveJournal(int companyId, string journalDate, string voucherType, string narration, List<AccountingJournalLine> lines, bool printAfterSave = false, string manualReference = null)
         {
             voucherType = "Journal";
             var journalDateValue = ParseDate(journalDate);
@@ -1742,10 +1760,56 @@ WHERE l.CompanyId=@company AND l.AccountId=@account AND j.IsPosted=1 AND j.Journ
                     Param("@company", companyId)).ToList());
                 Require(used.All(l => available.Contains(l.AccountId)), "Use only active ledger accounts for this company.");
                 var id = InsertJournal(db, companyId, period, journalDateValue.Value, voucherType, Text(narration, 500), null);
+                SaveJournalManualReference(db, companyId, id, manualReference);
                 WriteJournalLines(db, companyId, id, used);
                 Audit(db, companyId, "Journal", id, "Draft created");
                 return new { companyId, section = "journals", journalId = id };
             }, printAfterSave);
+        }
+
+        private static bool HasJournalManualReference(POSDBMEntities db)
+        {
+            return db.Database.SqlQuery<int>(
+                "SELECT CASE WHEN COL_LENGTH(N'dbo.ACC_Journal', N'JournalManualReference') IS NULL THEN 0 ELSE 1 END").Single() == 1;
+        }
+
+        private static string ReadJournalManualReference(POSDBMEntities db, int companyId, int journalId)
+        {
+            if (!HasJournalManualReference(db)) return null;
+
+            return db.Database.SqlQuery<string>(
+                "SELECT JournalManualReference FROM dbo.ACC_Journal WHERE CompanyId=@company AND Id=@id",
+                Param("@company", companyId), Param("@id", journalId)).SingleOrDefault();
+        }
+
+        private static void SaveJournalManualReference(POSDBMEntities db, int companyId, int journalId, string reference)
+        {
+            reference = Text(reference, 100, false);
+            if (!HasJournalManualReference(db))
+            {
+                Require(reference == null, "Apply AddJournalManualReference.sql to the connected database before saving a voucher with a manual reference.");
+                return;
+            }
+
+            if (reference != null)
+            {
+                var duplicate = db.Database.SqlQuery<int>(@"
+SELECT TOP (1) other.Id
+FROM dbo.ACC_Journal currentJournal
+JOIN dbo.ACC_Period currentPeriod ON currentPeriod.CompanyId=currentJournal.CompanyId AND currentPeriod.Id=currentJournal.PeriodId
+JOIN dbo.ACC_Journal other ON other.CompanyId=currentJournal.CompanyId AND other.Id<>currentJournal.Id
+JOIN dbo.ACC_Period otherPeriod ON otherPeriod.CompanyId=other.CompanyId AND otherPeriod.Id=other.PeriodId
+WHERE currentJournal.CompanyId=@company AND currentJournal.Id=@id
+AND other.VoucherType=currentJournal.VoucherType AND other.JournalManualReference=@reference
+AND (otherPeriod.FinancialYearId=currentPeriod.FinancialYearId
+     OR (currentPeriod.FinancialYearId IS NULL AND otherPeriod.FinancialYearId IS NULL
+         AND YEAR(other.JournalDate)=YEAR(currentJournal.JournalDate)));",
+                    Param("@company", companyId), Param("@id", journalId), Param("@reference", reference)).Any();
+                Require(!duplicate, "This manual voucher number already exists in the financial year.");
+            }
+            db.Database.ExecuteSqlCommand(
+                "UPDATE dbo.ACC_Journal SET JournalManualReference=@reference WHERE CompanyId=@company AND Id=@id",
+                Param("@reference", reference), Param("@company", companyId), Param("@id", journalId));
         }
 
         private static void WriteJournalLines(POSDBMEntities db, int companyId, int id, List<AccountingJournalLine> used)
@@ -1789,7 +1853,7 @@ WHERE l.CompanyId=@company AND l.AccountId=@account AND j.IsPosted=1 AND j.Journ
         }
 
         [HttpPost, ValidateAntiForgeryToken]
-        public ActionResult EditJournalDraft(int companyId, int journalId, string narration, string draftVersion, List<AccountingJournalLine> lines, bool printAfterSave = false)
+        public ActionResult EditJournalDraft(int companyId, int journalId, string narration, string draftVersion, List<AccountingJournalLine> lines, bool printAfterSave = false, string manualReference = null)
         {
             return Change(companyId, "journals", "JV_EDIT", db =>
             {
@@ -1799,7 +1863,8 @@ WHERE l.CompanyId=@company AND l.AccountId=@account AND j.IsPosted=1 AND j.Journ
                     Param("@company",companyId),Param("@id",journalId)).SingleOrDefault();
                 Require(source != null && !source.IsPosted && !source.ReversesId.HasValue, "Only an unposted draft can be edited.");
                 var oldLines = db.Database.SqlQuery<AccountingJournalLine>("SELECT AccountId,Debit,Credit FROM dbo.ACC_JournalLine WHERE CompanyId=@company AND JournalId=@id ORDER BY LineNumber",Param("@company",companyId),Param("@id",journalId)).ToList();
-                Require(string.Equals(draftVersion,DraftVersion(source,oldLines),StringComparison.Ordinal), "The draft has changed. Reopen it before editing.");
+                var oldReference = ReadJournalManualReference(db, companyId, journalId);
+                Require(string.Equals(draftVersion,DraftVersion(source,oldLines,oldReference),StringComparison.Ordinal), "The draft has changed. Reopen it before editing.");
                 OpenPeriod(db,companyId,source.JournalDate);
                 var used = (lines ?? new List<AccountingJournalLine>()).Where(l => l.AccountId != 0 || l.Debit != 0 || l.Credit != 0).ToList();
                 Require(used.Count >= 2 && used.Count <= 40 && used.All(ValidLine), "Enter 2–40 valid lines, each with a debit or credit and up to three decimals.");
@@ -1811,6 +1876,7 @@ WHERE l.CompanyId=@company AND l.AccountId=@account AND j.IsPosted=1 AND j.Journ
                     WHERE j.CompanyId=@company AND j.Id=@id AND j.IsPosted=0 AND p.IsLocked=0 AND j.JournalDate BETWEEN p.StartDate AND p.EndDate",
                     Param("@company",companyId),Param("@id",journalId),Param("@narration",Text(narration,500)));
                 Require(changed == 1,"The draft must be in an open period.");
+                SaveJournalManualReference(db, companyId, journalId, manualReference);
                 db.Database.ExecuteSqlCommand("DELETE FROM dbo.ACC_JournalLine WHERE CompanyId=@company AND JournalId=@id",Param("@company",companyId),Param("@id",journalId));
                 WriteJournalLines(db,companyId,journalId,used);
                 Audit(db,companyId,"Journal",journalId,"Draft edited", "Lines: " + oldLines.Count + " -> " + used.Count + "; Debit: " + oldLines.Sum(l=>l.Debit).ToString("0.000",CultureInfo.InvariantCulture) + " -> " + used.Sum(l=>l.Debit).ToString("0.000",CultureInfo.InvariantCulture));
@@ -1870,11 +1936,12 @@ WHERE l.CompanyId=@company AND l.AccountId=@account AND j.IsPosted=1 AND j.Journ
         }
 
         [HttpPost, ValidateAntiForgeryToken]
-        public ActionResult SaveReceipt(int companyId, string journalDate, string narration, List<AccountingJournalLine> lines, bool printAfterSave = false)
+        public ActionResult SaveReceipt(int companyId, string journalDate, string narration, List<AccountingJournalLine> lines, bool printAfterSave = false, string manualReference = null)
         {
             var journalDateValue = ParseDate(journalDate);
             return Change(companyId, "receipts", "RV_ADD", db =>
             {
+                Require(!string.IsNullOrWhiteSpace(manualReference), "Enter a manual voucher number.");
                 Require(journalDateValue.HasValue, "Enter a voucher date and type.");
                 var used = (lines ?? new List<AccountingJournalLine>()).Where(l => l.AccountId != 0 || l.Debit != 0 || l.Credit != 0).ToList();
                 Require(used.Count >= 2 && used.Count <= 40 && used.All(ValidLine), "Enter 2–40 valid lines, each with a debit or credit and up to three decimals.");
@@ -1886,6 +1953,7 @@ WHERE l.CompanyId=@company AND l.AccountId=@account AND j.IsPosted=1 AND j.Journ
                 Require(used.All(l => available.Contains(l.AccountId)), "Use only active ledger accounts for this company.");
                 ValidateReceipt(db,companyId,used);
                 var id = InsertJournal(db, companyId, period, journalDateValue.Value, "Receipt", Text(narration, 500), null);
+                SaveJournalManualReference(db, companyId, id, manualReference);
                 WriteJournalLines(db, companyId, id, used);
                 Audit(db, companyId, "Journal", id, "Draft created");
                 return new { companyId, section = "receipts", journalId = id };
@@ -1893,7 +1961,7 @@ WHERE l.CompanyId=@company AND l.AccountId=@account AND j.IsPosted=1 AND j.Journ
         }
 
         [HttpPost, ValidateAntiForgeryToken]
-        public ActionResult EditReceiptDraft(int companyId, int journalId, string narration, string draftVersion, List<AccountingJournalLine> lines, bool printAfterSave = false)
+        public ActionResult EditReceiptDraft(int companyId, int journalId, string narration, string draftVersion, List<AccountingJournalLine> lines, bool printAfterSave = false, string manualReference = null)
         {
             return Change(companyId, "receipts", "RV_EDIT", db =>
             {
@@ -1903,7 +1971,9 @@ WHERE l.CompanyId=@company AND l.AccountId=@account AND j.IsPosted=1 AND j.Journ
                     Param("@company",companyId),Param("@id",journalId)).SingleOrDefault();
                 Require(source != null && !source.IsPosted && !source.ReversesId.HasValue, "Only an unposted draft can be edited.");
                 var oldLines = db.Database.SqlQuery<AccountingJournalLine>("SELECT AccountId,Debit,Credit FROM dbo.ACC_JournalLine WHERE CompanyId=@company AND JournalId=@id ORDER BY LineNumber",Param("@company",companyId),Param("@id",journalId)).ToList();
-                Require(string.Equals(draftVersion,DraftVersion(source,oldLines),StringComparison.Ordinal), "The draft has changed. Reopen it before editing.");
+                var oldReference = ReadJournalManualReference(db, companyId, journalId);
+                Require(string.Equals(draftVersion,DraftVersion(source,oldLines,oldReference),StringComparison.Ordinal), "The draft has changed. Reopen it before editing.");
+                Require(string.IsNullOrEmpty(oldReference) || !string.IsNullOrWhiteSpace(manualReference), "Enter a manual voucher number.");
                 OpenPeriod(db,companyId,source.JournalDate);
                 var used = (lines ?? new List<AccountingJournalLine>()).Where(l => l.AccountId != 0 || l.Debit != 0 || l.Credit != 0).ToList();
                 Require(used.Count >= 2 && used.Count <= 40 && used.All(ValidLine), "Enter 2–40 valid lines, each with a debit or credit and up to three decimals.");
@@ -1916,6 +1986,7 @@ WHERE l.CompanyId=@company AND l.AccountId=@account AND j.IsPosted=1 AND j.Journ
                     WHERE j.CompanyId=@company AND j.Id=@id AND j.IsPosted=0 AND p.IsLocked=0 AND j.JournalDate BETWEEN p.StartDate AND p.EndDate",
                     Param("@company",companyId),Param("@id",journalId),Param("@narration",Text(narration,500)));
                 Require(changed == 1,"The draft must be in an open period.");
+                SaveJournalManualReference(db, companyId, journalId, manualReference);
                 db.Database.ExecuteSqlCommand("DELETE FROM dbo.ACC_JournalLine WHERE CompanyId=@company AND JournalId=@id",Param("@company",companyId),Param("@id",journalId));
                 WriteJournalLines(db,companyId,journalId,used);
                 Audit(db,companyId,"Journal",journalId,"Draft edited", "Lines: " + oldLines.Count + " -> " + used.Count + "; Debit: " + oldLines.Sum(l=>l.Debit).ToString("0.000",CultureInfo.InvariantCulture) + " -> " + used.Sum(l=>l.Debit).ToString("0.000",CultureInfo.InvariantCulture));
@@ -1973,11 +2044,12 @@ WHERE l.CompanyId=@company AND l.AccountId=@account AND j.IsPosted=1 AND j.Journ
         }
 
         [HttpPost, ValidateAntiForgeryToken]
-        public ActionResult SavePayment(int companyId, string journalDate, string narration, List<AccountingJournalLine> lines, bool printAfterSave = false)
+        public ActionResult SavePayment(int companyId, string journalDate, string narration, List<AccountingJournalLine> lines, bool printAfterSave = false, string manualReference = null)
         {
             var journalDateValue = ParseDate(journalDate);
             return Change(companyId, "payments", "PV_ADD", db =>
             {
+                Require(!string.IsNullOrWhiteSpace(manualReference), "Enter a manual voucher number.");
                 Require(journalDateValue.HasValue, "Enter a voucher date and type.");
                 var used = (lines ?? new List<AccountingJournalLine>()).Where(l => l.AccountId != 0 || l.Debit != 0 || l.Credit != 0).ToList();
                 Require(used.Count >= 2 && used.Count <= 40 && used.All(ValidLine), "Enter 2–40 valid lines, each with a debit or credit and up to three decimals.");
@@ -1989,6 +2061,7 @@ WHERE l.CompanyId=@company AND l.AccountId=@account AND j.IsPosted=1 AND j.Journ
                 Require(used.All(l => available.Contains(l.AccountId)), "Use only active ledger accounts for this company.");
                 ValidatePayment(db,companyId,used);
                 var id = InsertJournal(db, companyId, period, journalDateValue.Value, "Payment", Text(narration, 500), null);
+                SaveJournalManualReference(db, companyId, id, manualReference);
                 WriteJournalLines(db, companyId, id, used);
                 Audit(db, companyId, "Journal", id, "Draft created");
                 return new { companyId, section = "payments", journalId = id };
@@ -1996,7 +2069,7 @@ WHERE l.CompanyId=@company AND l.AccountId=@account AND j.IsPosted=1 AND j.Journ
         }
 
         [HttpPost, ValidateAntiForgeryToken]
-        public ActionResult EditPaymentDraft(int companyId, int journalId, string narration, string draftVersion, List<AccountingJournalLine> lines, bool printAfterSave = false)
+        public ActionResult EditPaymentDraft(int companyId, int journalId, string narration, string draftVersion, List<AccountingJournalLine> lines, bool printAfterSave = false, string manualReference = null)
         {
             return Change(companyId, "payments", "PV_EDIT", db =>
             {
@@ -2006,7 +2079,9 @@ WHERE l.CompanyId=@company AND l.AccountId=@account AND j.IsPosted=1 AND j.Journ
                     Param("@company",companyId),Param("@id",journalId)).SingleOrDefault();
                 Require(source != null && !source.IsPosted && !source.ReversesId.HasValue, "Only an unposted draft can be edited.");
                 var oldLines = db.Database.SqlQuery<AccountingJournalLine>("SELECT AccountId,Debit,Credit FROM dbo.ACC_JournalLine WHERE CompanyId=@company AND JournalId=@id ORDER BY LineNumber",Param("@company",companyId),Param("@id",journalId)).ToList();
-                Require(string.Equals(draftVersion,DraftVersion(source,oldLines),StringComparison.Ordinal), "The draft has changed. Reopen it before editing.");
+                var oldReference = ReadJournalManualReference(db, companyId, journalId);
+                Require(string.Equals(draftVersion,DraftVersion(source,oldLines,oldReference),StringComparison.Ordinal), "The draft has changed. Reopen it before editing.");
+                Require(string.IsNullOrEmpty(oldReference) || !string.IsNullOrWhiteSpace(manualReference), "Enter a manual voucher number.");
                 OpenPeriod(db,companyId,source.JournalDate);
                 var used = (lines ?? new List<AccountingJournalLine>()).Where(l => l.AccountId != 0 || l.Debit != 0 || l.Credit != 0).ToList();
                 Require(used.Count >= 2 && used.Count <= 40 && used.All(ValidLine), "Enter 2–40 valid lines, each with a debit or credit and up to three decimals.");
@@ -2020,6 +2095,7 @@ WHERE l.CompanyId=@company AND l.AccountId=@account AND j.IsPosted=1 AND j.Journ
                     Param("@company",companyId),Param("@id",journalId),Param("@narration",Text(narration,500)));
                 Require(changed == 1,"The draft must be in an open period.");
                 db.Database.ExecuteSqlCommand("DELETE FROM dbo.ACC_JournalLine WHERE CompanyId=@company AND JournalId=@id",Param("@company",companyId),Param("@id",journalId));
+                SaveJournalManualReference(db, companyId, journalId, manualReference);
                 WriteJournalLines(db,companyId,journalId,used);
                 Audit(db,companyId,"Journal",journalId,"Draft edited", "Lines: " + oldLines.Count + " -> " + used.Count + "; Debit: " + oldLines.Sum(l=>l.Debit).ToString("0.000",CultureInfo.InvariantCulture) + " -> " + used.Sum(l=>l.Debit).ToString("0.000",CultureInfo.InvariantCulture));
                 return new { companyId, section="payments", journalId };
@@ -2073,7 +2149,7 @@ WHERE l.CompanyId=@company AND l.AccountId=@account AND j.IsPosted=1 AND j.Journ
         }
 
         [HttpPost, ValidateAntiForgeryToken]
-        public ActionResult SaveContra(int companyId, string journalDate, string narration, List<AccountingJournalLine> lines, bool printAfterSave = false)
+        public ActionResult SaveContra(int companyId, string journalDate, string narration, List<AccountingJournalLine> lines, bool printAfterSave = false, string manualReference = null)
         {
             var journalDateValue = ParseDate(journalDate);
             return Change(companyId, "contras", "CV_ADD", db =>
@@ -2089,6 +2165,7 @@ WHERE l.CompanyId=@company AND l.AccountId=@account AND j.IsPosted=1 AND j.Journ
                 Require(used.All(l => available.Contains(l.AccountId)), "Use only active ledger accounts for this company.");
                 ValidateContra(db,companyId,used);
                 var id = InsertJournal(db, companyId, period, journalDateValue.Value, "Contra", Text(narration, 500), null);
+                SaveJournalManualReference(db, companyId, id, manualReference);
                 WriteJournalLines(db, companyId, id, used);
                 Audit(db, companyId, "Journal", id, "Draft created");
                 return new { companyId, section = "contras", journalId = id };
@@ -2096,7 +2173,7 @@ WHERE l.CompanyId=@company AND l.AccountId=@account AND j.IsPosted=1 AND j.Journ
         }
 
         [HttpPost, ValidateAntiForgeryToken]
-        public ActionResult EditContraDraft(int companyId, int journalId, string narration, string draftVersion, List<AccountingJournalLine> lines, bool printAfterSave = false)
+        public ActionResult EditContraDraft(int companyId, int journalId, string narration, string draftVersion, List<AccountingJournalLine> lines, bool printAfterSave = false, string manualReference = null)
         {
             return Change(companyId, "contras", "CV_EDIT", db =>
             {
@@ -2106,7 +2183,8 @@ WHERE l.CompanyId=@company AND l.AccountId=@account AND j.IsPosted=1 AND j.Journ
                     Param("@company",companyId),Param("@id",journalId)).SingleOrDefault();
                 Require(source != null && !source.IsPosted && !source.ReversesId.HasValue, "Only an unposted draft can be edited.");
                 var oldLines = db.Database.SqlQuery<AccountingJournalLine>("SELECT AccountId,Debit,Credit FROM dbo.ACC_JournalLine WHERE CompanyId=@company AND JournalId=@id ORDER BY LineNumber",Param("@company",companyId),Param("@id",journalId)).ToList();
-                Require(string.Equals(draftVersion,DraftVersion(source,oldLines),StringComparison.Ordinal), "The draft has changed. Reopen it before editing.");
+                var oldReference = ReadJournalManualReference(db, companyId, journalId);
+                Require(string.Equals(draftVersion,DraftVersion(source,oldLines,oldReference),StringComparison.Ordinal), "The draft has changed. Reopen it before editing.");
                 OpenPeriod(db,companyId,source.JournalDate);
                 var used = (lines ?? new List<AccountingJournalLine>()).Where(l => l.AccountId != 0 || l.Debit != 0 || l.Credit != 0).ToList();
                 Require(used.Count == 2 && used.All(ValidLine), "Enter exactly two valid lines, each with a debit or credit and up to three decimals.");
@@ -2119,6 +2197,7 @@ WHERE l.CompanyId=@company AND l.AccountId=@account AND j.IsPosted=1 AND j.Journ
                     WHERE j.CompanyId=@company AND j.Id=@id AND j.IsPosted=0 AND p.IsLocked=0 AND j.JournalDate BETWEEN p.StartDate AND p.EndDate",
                     Param("@company",companyId),Param("@id",journalId),Param("@narration",Text(narration,500)));
                 Require(changed == 1,"The draft must be in an open period.");
+                SaveJournalManualReference(db, companyId, journalId, manualReference);
                 db.Database.ExecuteSqlCommand("DELETE FROM dbo.ACC_JournalLine WHERE CompanyId=@company AND JournalId=@id",Param("@company",companyId),Param("@id",journalId));
                 WriteJournalLines(db,companyId,journalId,used);
                 Audit(db,companyId,"Journal",journalId,"Draft edited", "Lines: " + oldLines.Count + " -> " + used.Count + "; Debit: " + oldLines.Sum(l=>l.Debit).ToString("0.000",CultureInfo.InvariantCulture) + " -> " + used.Sum(l=>l.Debit).ToString("0.000",CultureInfo.InvariantCulture));
@@ -2410,6 +2489,49 @@ WHERE l.CompanyId=@company AND l.AccountId=@account AND j.IsPosted=1 AND j.Journ
             });
         }
 
+        [HttpGet]
+        public ActionResult JournalVoucherNumberPreview(int companyId, string journalDate, bool receipt = false, bool payment = false, bool contra = false)
+        {
+            if (!POS.Services.ModuleAccess.Has(HttpContext, POS.Services.PosModule.Accounts)) return new HttpStatusCodeResult(403);
+            if (Store.Length == 0) return HttpNotFound();
+            using (var db = new POSDBMEntities())
+            {
+                var company = FindCompany(db);
+                if (company == null || company.Id != companyId) return HttpNotFound();
+                var permission = contra ? "CV_ADD" : payment ? "PV_ADD" : receipt ? "RV_ADD" : "JV_ADD";
+                if (!POS.Services.ModuleAccess.IsAdministrator(HttpContext) && !ReadPermissions(db, companyId).Contains(permission))
+                    return new HttpStatusCodeResult(403);
+
+                var date = ParseDate(journalDate);
+                var voucherType = contra ? "Contra" : payment ? "Payment" : receipt ? "Receipt" : "Journal";
+                return Json(new { number = date.HasValue ? ReadVoucherNumberPreview(db, companyId, date.Value, voucherType) : null }, JsonRequestBehavior.AllowGet);
+            }
+        }
+
+        private static string ReadVoucherNumberPreview(POSDBMEntities db, int companyId, DateTime date, string type)
+        {
+            var preview = db.Database.SqlQuery<VoucherNumberPreview>(@"
+                SELECT y.Id AS FinancialYearId, ISNULL(s.LastNumber, 0) + 1 AS NextNumber
+                FROM dbo.ACC_Period p
+                JOIN dbo.ACC_FinancialYear y ON y.CompanyId=p.CompanyId AND y.Id=p.FinancialYearId
+                LEFT JOIN dbo.ACC_VoucherSequence s ON s.CompanyId=y.CompanyId AND s.FinancialYearId=y.Id AND s.VoucherType=@type
+                WHERE p.CompanyId=@company AND p.IsLocked=0 AND @date BETWEEN p.StartDate AND p.EndDate
+                    AND @date BETWEEN y.StartDate AND y.EndDate",
+                Param("@company", companyId), DateParam("@date", date), Param("@type", type)).SingleOrDefault();
+            return preview == null ? null : FormatVoucherNumber(type, preview.FinancialYearId, preview.NextNumber);
+        }
+
+        private sealed class VoucherNumberPreview
+        {
+            public int FinancialYearId { get; set; }
+            public int NextNumber { get; set; }
+        }
+
+        private static string FormatVoucherNumber(string type, int year, int sequence)
+        {
+            return type.ToUpperInvariant() + "-FY" + year.ToString(CultureInfo.InvariantCulture) + "-" + sequence.ToString("D6", CultureInfo.InvariantCulture);
+        }
+
         private int InsertJournal(POSDBMEntities db, int companyId, int period, DateTime date, string type, string narration, int? reversesId)
         {
             // Change() holds the company accounting lock and transaction for both draft and reversal creation.
@@ -2422,7 +2544,7 @@ WHERE l.CompanyId=@company AND l.AccountId=@account AND j.IsPosted=1 AND j.Journ
                   UPDATE dbo.ACC_VoucherSequence SET LastNumber=LastNumber+1 OUTPUT INSERTED.LastNumber
                   WHERE CompanyId=@company AND FinancialYearId=@year AND VoucherType=@type;",
                 Param("@company",companyId),Param("@year",year),Param("@type",type)).Single();
-            var voucherNo=type.ToUpperInvariant()+"-FY"+year.ToString(CultureInfo.InvariantCulture)+"-"+seq.ToString("D6",CultureInfo.InvariantCulture);
+            var voucherNo = FormatVoucherNumber(type, year, seq);
             return db.Database.SqlQuery<int>(
                 @"INSERT dbo.ACC_Journal(CompanyId,PeriodId,JournalDate,VoucherType,Narration,ReversesId,CreatedBy,VoucherNo)
                   OUTPUT INSERTED.Id VALUES(@company,@period,@date,@type,@narration,@reverses,@actor,@number)",

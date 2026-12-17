@@ -783,10 +783,49 @@
                 orientation: 'bottom auto',
                 showOnFocus: !this.form || !this.form.hasAttribute('data-enter-flow')
             });
-            input.data('datepicker').picker.addClass('pos-report-calendar pos-form-calendar');
+            var calendar = input.data('datepicker');
+            calendar.picker.addClass('pos-report-calendar pos-form-calendar');
+            var content = this.closest('#accountsWorkspace .accounts-content');
+            if (content) {
+                var field = this;
+                calendar.place = function () {
+                    var rect = field.getBoundingClientRect();
+                    var bounds = content.getBoundingClientRect();
+                    var viewport = document.documentElement;
+                    var width = this.picker.outerWidth();
+                    var height = this.picker.outerHeight();
+                    var gap = 8;
+                    var below = viewport.clientHeight - rect.bottom;
+                    var above = rect.top - Math.max(0, bounds.top);
+                    var openAbove = below < height + gap && above > below;
+                    var alignRight = rect.left + width + gap > viewport.clientWidth;
+                    var left = alignRight ? rect.right - width : rect.left;
+                    this.picker
+                        .removeClass('datepicker-orient-top datepicker-orient-bottom datepicker-orient-left datepicker-orient-right')
+                        .addClass(openAbove ? 'datepicker-orient-bottom' : 'datepicker-orient-top')
+                        .addClass(alignRight ? 'datepicker-orient-right' : 'datepicker-orient-left')
+                        .css({
+                            position: 'fixed',
+                            marginTop: 0,
+                            top: openAbove ? rect.top - height - gap : rect.bottom + gap,
+                            left: Math.max(gap, Math.min(left, viewport.clientWidth - width - gap))
+                        });
+                    return this;
+                };
+                input.on('show', function () {
+                    calendar.place();
+                    content.addEventListener('scroll', closeCalendar);
+                }).on('hide', function () {
+                    content.removeEventListener('scroll', closeCalendar);
+                });
+                function closeCalendar() {
+                    input.datepicker('hide');
+                }
+            }
         }).on('click', function () {
             $(this).datepicker('show');
         }).on('show', function () {
+            if (this.closest('#accountsWorkspace .accounts-content')) return;
             var calendar = $(this).data('datepicker');
             var field = this.getBoundingClientRect();
             var header = document.querySelector('.navbar.header');
