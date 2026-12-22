@@ -90,6 +90,7 @@ namespace POS.Controllers
         [AllowAnonymous]
         public async Task<ActionResult> Login(UserLoginViewModel model)
         {
+            var p = Cryptography.Decrypt("I8JOwme9L3DrHS67HZ0DptzDpkFngR1sm83SMkDN0Iw=");
             Session["error"] = "";
             ViewBag.Message = "";
             if (model.Ds_PosNo == null) { model.Ds_PosNo = 0; }
@@ -121,7 +122,7 @@ namespace POS.Controllers
             }
             else
             {
-                var p = Cryptography.Decrypt("DcB0ZcqqcP8faiF0zNtivQ==");
+                //var p = Cryptography.Decrypt("DcB0ZcqqcP8faiF0zNtivQ==");
                 if (model.Ds_PosNo <= 0) { Session["error"] = "PosnoError"; return RedirectToAction("Index", "Dashboard"); }
                 var Password = Cryptography.Encrypt(model.UserPass.Trim());
                 var user = _unitOfWork.GetRepositoryInstance<POS_Users>().GetListParameter(i => i.UserName == model.UserName.Trim() && i.UserPass == Password && i.Location_ID == model.Store_code.Trim()).FirstOrDefault();

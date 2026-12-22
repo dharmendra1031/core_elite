@@ -1652,6 +1652,7 @@
     <Content Include="Database\AddInventoryPostingAccounts.sql" />
     <Content Include="Database\AddTransferAccountingPosting.sql" />
     <Content Include="Database\AddInventoryFinancialYears.sql" />
+    <Content Include="Database\AddSupplierStockReturns.sql" />
     <Content Include="Database\AddInventoryAccountingPosting.sql" />
     <Content Include="Database\AddStoreSupplierAccounts.sql" />
     <Content Include="Database\UseNumericSupplierAccounts.sql" />

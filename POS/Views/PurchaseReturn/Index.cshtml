@@ -130,6 +130,9 @@
             <div class="row small p-0 mx-1">
                 <div class="col-xl col-lg col-md col-sm-6 px-1">
                     <label id="lblInvNo" class="col-form-label font-weight-bold">@POS.Localization.Content.InvNo</label>
+                    <label class="ml-2 mb-0"><input type="checkbox" id="supplierStockReturn" />
+                        @(ViewBag.lang == "arb" ? "من مخزون المورد" : "Supplier stock")
+                    </label>
                     <div class="input-group">
                         <input type="text" class="form-control form-control-sm shadow-sm validation focusOnEnter"
                                id="txtInvNo" placeholder="@(ViewBag.lang == "arb" ? "أدخل رقم الحركة أو الفاتورة" : "Enter Transaction No. or Invoice No.")"
@@ -139,6 +142,9 @@
                             <span class="material-icons md-48">search</span>
                         </button>
                     </div>
+                    <small id="supplierStockReturnHint" class="text-muted" hidden>
+                        @(ViewBag.lang == "arb" ? "رقم الفاتورة اختياري. تُحتسب التكلفة الفعلية عند الحفظ." : "Invoice reference is optional. Actual invoice costs are applied on save.")
+                    </small>
                 </div>
 
                 <div class="col-xl col-lg col-md col-sm-6 px-1">
