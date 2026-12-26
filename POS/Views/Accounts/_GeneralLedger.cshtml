@@ -51,5 +51,5 @@
         </tbody>
         <tfoot class="font-weight-bold"><tr><td colspan="4">@tr("Total / Closing", "الإجمالي / الختامي")</td><td class="text-right">@ledger.Debit.ToString("N3")</td><td class="text-right">@ledger.Credit.ToString("N3")</td><td class="text-right" dir="ltr">@AccountsController.GeneralLedgerBalance(ledger.Closing)</td></tr></tfoot>
     </table></div>
-    <small>@tr("Posted entries only • KWD • Dr = Debit, Cr = Credit", "القيود المرحلة فقط • د.ك • Dr مدين، Cr دائن")</small>
+    <small>@tr("Posted entries only \u2022 KWD \u2022 Dr = Debit, Cr = Credit", "القيود المرحلة فقط \u2022 د.ك \u2022 Dr مدين، Cr دائن")</small>
 }

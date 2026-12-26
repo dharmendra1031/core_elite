@@ -218,7 +218,7 @@ WHERE h.Store_No=@Store AND h.Ds_PosNo=@Pos AND h.Ds_RecNo=@Reading ORDER BY t.C
                     report.DataSources.Add(new ReportDataSource("DataSet1", rows));
                     report.SetParameters(new ReportParameter("ReportParameter1", reprint ? "REPRINT" : ""));
                     ProfessionalReportHeader.Apply(report, Session);
-                    double height = Math.Min(29.7, 17.77 + 7.3 * rows.Rows.Count);
+                    double height = Math.Min(29.7, 18.32 + 7.3 * rows.Rows.Count);
                     pdf = report.Render("PDF", "<DeviceInfo><PageWidth>8cm</PageWidth><PageHeight>" + height.ToString("0.###", CultureInfo.InvariantCulture) + "cm</PageHeight></DeviceInfo>");
                 }
                 tx.Commit();
@@ -244,13 +244,20 @@ FROM dbo.POS_DayMast
 WHERE Store_No=@Store AND Ds_PosNo=@Pos AND Ds_ZFlag=0 AND ISNULL(Ds_Cancel,0)=0
 GROUP BY ISNULL(Ds_Cashier,N'');
 
-SELECT ISNULL(Cashier,N'') AS Cashier, SUM(Amount) AS Amount
+SELECT ISNULL(Cashier,N'') AS Cashier, SUM(Amount) AS Amount,
+       SUM(OpeningBalanceApplied) AS OpeningBalanceAmount
 INTO #TouchZDueCollections
 FROM dbo.POS_CustomerPayment
 WHERE StoreCode=@Store AND CollectionPosNo=@Pos AND CollectionShiftNo=@Shift AND ReversedUtc IS NULL
 GROUP BY ISNULL(Cashier,N'');
 
 DECLARE @DueCollectionAmount decimal(28,3) = (SELECT ISNULL(SUM(Amount),0) FROM #TouchZDueCollections);
+DECLARE @OpeningBalanceCollectionAmount decimal(28,3) = (SELECT ISNULL(SUM(OpeningBalanceAmount),0) FROM #TouchZDueCollections);
+DECLARE @InvoiceTender decimal(28,3) = (
+    SELECT SUM(CONVERT(decimal(28,3),Cash)+CONVERT(decimal(28,3),Knet)+CONVERT(decimal(28,3),Visa)
+        +CONVERT(decimal(28,3),Mastercard)+CONVERT(decimal(28,3),Amex)+CONVERT(decimal(28,3),Coupon)
+        +CONVERT(decimal(28,3),LinkAmount))
+    FROM #TouchZTotals);
 IF NOT EXISTS (SELECT 1 FROM #TouchZTotals)
     INSERT #TouchZTotals (Cashier,InvoiceCount,InvoiceFrom,InvoiceTo,Cash,Knet,Visa,Mastercard,Amex,Coupon,Returns,LinkAmount,NetSales,CreditSales,Cost)
     SELECT Cashier,0,NULL,NULL,0,0,0,0,0,0,0,0,0,0,0 FROM #TouchZDueCollections;
@@ -258,8 +265,8 @@ IF NOT EXISTS (SELECT 1 FROM #TouchZTotals)
 IF NOT EXISTS (SELECT 1 FROM #TouchZTotals) RETURN;
 INSERT dbo.POS_SalesManSales (Ds_RecNo,Ds_PosNo,Ds_Date,Ds_DateNo,Ds_Time,Ds_Amount,Ds_Knet,Ds_Visa,Ds_Master,Ds_Am,Ds_Coupon,Ds_Ret,Ds_UserName,Ds_CountTINV,Ds_CountSH,Ds_CountNonSH,Ds_AdminName,Store_No,Ds_CostAmount)
 SELECT @Shift,@Pos,@Date,@DateNo,@Time,Cash,Knet,Visa,Mastercard,Amex,Coupon,Returns,Cashier,InvoiceCount,InvoiceCount,InvoiceCount,@Approver,@Store,Cost FROM #TouchZTotals;
-INSERT dbo.POS_DaySummary (Ds_RecNo,Ds_PosNo,Ds_Date,Ds_DateNo,Ds_Time,Ds_Amount,Ds_InvFrom,Ds_InvTo,Ds_UserNo,Ds_AmtKnet,Ds_AmtVisa,Ds_AmtMaster,Ds_AmtAm,Ds_Coupon,Ds_Ret,Total_ZAmount,Store_No,Total_ZAmountCost,DueCollectionAmount)
-SELECT @Shift,@Pos,@Date,@DateNo,@Time,SUM(Cash),MIN(InvoiceFrom),MAX(InvoiceTo),@Approver,SUM(Knet),SUM(Visa),SUM(Mastercard),SUM(Amex),SUM(Coupon),SUM(Returns),SUM(Cash+Knet+Visa+Mastercard+Amex+Coupon+LinkAmount)+@DueCollectionAmount,@Store,SUM(Cost),@DueCollectionAmount FROM #TouchZTotals;
+INSERT dbo.POS_DaySummary (Ds_RecNo,Ds_PosNo,Ds_Date,Ds_DateNo,Ds_Time,Ds_Amount,Ds_InvFrom,Ds_InvTo,Ds_UserNo,Ds_AmtKnet,Ds_AmtVisa,Ds_AmtMaster,Ds_AmtAm,Ds_Coupon,Ds_Ret,Total_ZAmount,Store_No,Total_ZAmountCost,DueCollectionAmount,OpeningBalanceCollectionAmount)
+SELECT @Shift,@Pos,@Date,@DateNo,@Time,SUM(Cash),MIN(InvoiceFrom),MAX(InvoiceTo),@Approver,SUM(Knet),SUM(Visa),SUM(Mastercard),SUM(Amex),SUM(Coupon),SUM(Returns),ISNULL(@InvoiceTender,0)+@DueCollectionAmount,@Store,SUM(Cost),@DueCollectionAmount,@OpeningBalanceCollectionAmount FROM #TouchZTotals;
 INSERT dbo.POS_CountInvCancel (Inv,Cashier,Admuser,RecNo,Inv_Amt,TotalAmt,Store_No,Ds_PosNo)
 SELECT Ds_InvoiceNo,Ds_Cashier,AdmUser,@Shift,SUM(ISNULL(Ds_Total,0)),SUM(SUM(ISNULL(Ds_Total,0))) OVER(PARTITION BY Ds_Cashier),@Store,@Pos FROM dbo.POS_TempDayTranDel WHERE Store_No=@Store AND Ds_PosNo=@Pos AND Ds_Zno=@Shift AND CTYPE='Invoice Cancel' GROUP BY Ds_InvoiceNo,Ds_Cashier,AdmUser;
 INSERT dbo.pos_CountCashdrawer (visit_id,EmpName,RecNo,Store_No,Ds_PosNo)
@@ -274,7 +281,8 @@ SELECT h.Ds_RecNo AS ShiftNo,h.Ds_RecNo,h.Ds_PosNo,COALESCE(CONVERT(varchar(10),
 (SELECT COUNT(*) FROM dbo.POS_CountInvCancel WHERE Store_No=TRY_CONVERT(int,@Store) AND Ds_PosNo=@Pos AND RecNo=@RequestedShift) CancelCount,
 (SELECT ISNULL(SUM(visit_id),0) FROM dbo.pos_CountCashdrawer WHERE Store_No=TRY_CONVERT(int,@Store) AND Ds_PosNo=@Pos AND RecNo=@RequestedShift) DrawerCount,
 (SELECT ISNULL(SUM(Total_ZAmount),0) FROM dbo.POS_DaySummary WHERE Store_No=@Store AND Ds_PosNo=@Pos AND Ds_RecNo<@RequestedShift) PreviousTotal,
-ISNULL(h.DueCollectionAmount,0) AS DueCollectionAmount
+ISNULL(h.DueCollectionAmount,0) - ISNULL(h.OpeningBalanceCollectionAmount,0) AS DueCollectionAmount,
+ISNULL(h.OpeningBalanceCollectionAmount,0) AS OpeningBalanceCollectionAmount
 FROM dbo.POS_DaySummary h CROSS JOIN Cashiers t LEFT JOIN Extra e ON e.Cashier=t.Cashier OUTER APPLY (SELECT TOP(1) CompanyNameArb,BranchNameArb,Image1,Image2 FROM dbo.POS_AppCompany WHERE Store_Code=@Store AND PosNo=@Pos ORDER BY id) c WHERE h.Store_No=@Store AND h.Ds_PosNo=@Pos AND h.Ds_RecNo=@RequestedShift ORDER BY t.Cashier;
 ";
     }

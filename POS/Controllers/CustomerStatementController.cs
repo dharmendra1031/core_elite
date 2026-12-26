@@ -81,6 +81,13 @@ namespace POS.Controllers
             using (var db = new POSDBMEntities())
                 if (!LoadStatement(db, page, customerId)) return HttpNotFound();
 
+            return PrintStatement(page, Session, Response);
+        }
+
+        internal static ActionResult PrintStatement(StatementPage page, System.Web.HttpSessionStateBase session,
+            System.Web.HttpResponseBase response)
+        {
+            string store = page.Store;
             var rows = new DataTable();
             foreach (string column in new[] { "SerialNo", "CustomerNo", "Mobile", "InvoiceNo", "EntryDate",
                 "Amount", "Cashier", "PaymentType", "Purpose" })
@@ -98,7 +105,7 @@ namespace POS.Controllers
 
             using (var report = new LocalReport())
             {
-                report.ReportPath = Server.MapPath("~/Reports/CustomerStatement.rdlc");
+                report.ReportPath = System.Web.Hosting.HostingEnvironment.MapPath("~/Reports/CustomerStatement.rdlc");
                 report.DataSources.Add(new ReportDataSource("StatementRows", rows));
                 report.SetParameters(new[]
                 {
@@ -110,22 +117,24 @@ namespace POS.Controllers
                     new ReportParameter("TotalPurchase", FormatAmount(page.TotalPurchase)),
                     new ReportParameter("TotalDue", FormatAmount(page.TotalDue))
                 });
-                POS.Services.ProfessionalReportHeader.Apply(report, Session);
-                Response.AddHeader("Content-Disposition", "inline; filename=CustomerStatement_" + customerNo + ".pdf");
-                return File(report.Render("PDF"), "application/pdf");
+                POS.Services.ProfessionalReportHeader.Apply(report, session);
+                response.AddHeader("Content-Disposition", "inline; filename=CustomerStatement_" + customerNo + ".pdf");
+                return new FileContentResult(report.Render("PDF"), "application/pdf");
             }
         }
 
         private static string FormatAmount(decimal amount) => amount.ToString("0.000", CultureInfo.InvariantCulture);
 
-        private static bool LoadStatement(POSDBMEntities db, StatementPage page, int customerId)
+        internal static bool LoadStatement(POSDBMEntities db, StatementPage page, int customerId, DateTime? from = null, DateTime? to = null)
         {
             page.Customer = db.POS_ShareHolder.AsNoTracking().SingleOrDefault(x => x.id == customerId && x.Custno > 0);
             if (page.Customer == null) return false;
             page.Entries = db.Database.SqlQuery<Entry>(StatementSql,
                 new SqlParameter("@Store", page.Store),
                 new SqlParameter("@CustomerId", page.Customer.id),
-                new SqlParameter("@CustomerNo", page.Customer.Custno.Value)).ToList();
+                new SqlParameter("@CustomerNo", page.Customer.Custno.Value),
+                new SqlParameter("@From", SqlDbType.Date) { Value = (object)from ?? DBNull.Value },
+                new SqlParameter("@To", SqlDbType.Date) { Value = (object)to ?? DBNull.Value }).ToList();
             page.TotalPurchase = db.Database.SqlQuery<decimal>(@"
 SELECT CONVERT(decimal(18,3), ISNULL(SUM(h.Ds_Amount),0))
 FROM dbo.POS_DayMast h
@@ -135,10 +144,11 @@ WHERE h.Store_No=@Store AND ISNULL(h.Ds_Cancel,0)=0
        (h.PosCreditCustomerId IS NULL AND h.Ds_CustCode=@CustomerNo));",
                 new SqlParameter("@Store", page.Store),
                 new SqlParameter("@CustomerId", page.Customer.id),
-                new SqlParameter("@CustomerNo", page.Customer.Custno.Value)).Single();
+                new SqlParameter("@CustomerNo", page.Customer.Custno.Value)).Single() + page.Customer.OpeningBalance;
             page.TotalDue = db.Database.SqlQuery<decimal>(@"
 SELECT CONVERT(decimal(18,3), ISNULL(SUM(CASE WHEN h.Ds_Amount>ISNULL(p.Paid,0)
     THEN h.Ds_Amount-ISNULL(p.Paid,0) ELSE 0 END),0))
+    + ISNULL((SELECT Outstanding FROM dbo.vw_PosCustomerOpeningDue WHERE CustomerId=@CustomerId),0)
 FROM dbo.POS_DayMast h
 OUTER APPLY (
     SELECT SUM(a.Amount) AS Paid
@@ -182,10 +192,14 @@ WITH Invoices AS (
     UNION ALL
     SELECT 1, CAST(NULL AS int), CAST(NULL AS int), CAST(NULL AS int), p.Id,
            DATEADD(hour, 3, p.PaidUtc), p.Amount, p.Cashier, p.Method,
-           N'Due Payment'
+           CASE WHEN p.OpeningBalanceApplied=p.Amount THEN N'Opening Balance Payment'
+                WHEN p.OpeningBalanceApplied>0 THEN N'Opening Balance and Invoice Payment'
+                ELSE N'Due Payment' END
     FROM dbo.POS_CustomerPayment AS p
     WHERE p.StoreCode = @Store AND p.CustomerId = @CustomerId AND p.ReversedUtc IS NULL
 )
-SELECT * FROM Entries ORDER BY EntryDate DESC, Kind DESC, ReceiptNo DESC, InvoiceId DESC;";
+SELECT * FROM Entries
+WHERE (@From IS NULL OR EntryDate>=@From) AND (@To IS NULL OR CONVERT(date,EntryDate)<=@To)
+ORDER BY EntryDate DESC, Kind DESC, ReceiptNo DESC, InvoiceId DESC;";
     }
 }

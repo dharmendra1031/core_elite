@@ -32,10 +32,20 @@ namespace POS.Controllers
             public decimal? CreditLimit { get; set; }
         }
 
-        private static bool HasInvoice(POSDBMEntities db, int? customerNumber)
+        private static bool IsOpeningBalanceLocked(POSDBMEntities db, int customerId, int? customerNumber)
         {
-            return customerNumber > 0 && db.POS_DayMast.Any(invoice =>
-                invoice.Ds_CustCode == customerNumber && invoice.Ds_InvoiceNo > 0);
+            if (customerNumber > 0 && db.POS_DayMast.Any(invoice =>
+                invoice.Ds_CustCode == customerNumber && invoice.Ds_InvoiceNo > 0))
+                return true;
+
+            return db.Database.SqlQuery<int>(@"
+IF COL_LENGTH(N'dbo.POS_CustomerPayment',N'OpeningBalanceApplied') IS NULL
+    SELECT 0;
+ELSE
+    EXEC sys.sp_executesql N'SELECT CASE WHEN EXISTS (
+        SELECT 1 FROM dbo.POS_CustomerPayment WHERE CustomerId=@id AND OpeningBalanceApplied>0
+    ) THEN 1 ELSE 0 END;', N'@id int', @id;",
+                new System.Data.SqlClient.SqlParameter("@id", customerId)).Single() == 1;
         }
 
         private static int? NextNumber(POSDBMEntities db, bool lockForInsert)
@@ -54,7 +64,7 @@ namespace POS.Controllers
                 if (form.CustomerId.HasValue)
                 {
                     var selected = db.POS_ShareHolder.AsNoTracking().FirstOrDefault(x => x.id == form.CustomerId.Value);
-                    if (selected != null && HasInvoice(db, selected.Custno))
+                    if (selected != null && IsOpeningBalanceLocked(db, selected.id, selected.Custno))
                     {
                         form.OpeningBalanceLocked = true;
                         form.OpeningBalance = selected.OpeningBalance;
@@ -129,7 +139,7 @@ namespace POS.Controllers
                     customer.MobileNo,
                     openingBalance = customer.OpeningBalance.ToString("0.000"),
                     creditLimit = customer.CreditLimit?.ToString("0.000"),
-                    openingBalanceLocked = HasInvoice(db, customerNumber)
+                    openingBalanceLocked = IsOpeningBalanceLocked(db, customer.id, customerNumber)
                 }, JsonRequestBehavior.AllowGet);
             }
         }
@@ -194,7 +204,7 @@ namespace POS.Controllers
                             };
                             db.POS_ShareHolder.Add(customer);
                         }
-                        else if (!HasInvoice(db, customer.Custno))
+                        else if (!IsOpeningBalanceLocked(db, customer.id, customer.Custno))
                         {
                             if (customer.OpeningBalance != form.OpeningBalance ||
                                 customer.Purchaseamt.GetValueOrDefault() == 0)

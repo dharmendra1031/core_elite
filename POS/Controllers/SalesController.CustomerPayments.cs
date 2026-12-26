@@ -53,6 +53,7 @@ namespace POS.Controllers
             public int DateNo { get; set; }
             public decimal Total { get; set; }
             public decimal Paid { get; set; }
+            public bool IsOpeningBalance => Id == 0;
             public decimal Outstanding => Total - Paid;
         }
 
@@ -94,6 +95,7 @@ namespace POS.Controllers
 IF COL_LENGTH(N'dbo.POS_DayMast', N'PosCreditCustomerId') IS NULL
     OR OBJECT_ID(N'dbo.POS_CustomerPayment',N'U') IS NULL
     OR OBJECT_ID(N'dbo.POS_CustomerPaymentAllocation',N'U') IS NULL
+    OR OBJECT_ID(N'dbo.vw_PosCustomerOpeningDue',N'V') IS NULL
 BEGIN
     SELECT CAST(NULL AS decimal(18,3));
     RETURN;
@@ -101,7 +103,7 @@ END;
 
 EXEC sys.sp_executesql N'
 SELECT CONVERT(decimal(18,3), COALESCE(SUM(CASE WHEN h.Ds_Amount > COALESCE(p.Paid,0)
-    THEN h.Ds_Amount - COALESCE(p.Paid,0) ELSE 0 END),0))
+    THEN h.Ds_Amount - COALESCE(p.Paid,0) ELSE 0 END),0)) + ISNULL(MAX(o.Outstanding),0)
 FROM dbo.POS_DayMast receipt
 OUTER APPLY (
     SELECT MIN(c.id) AS CustomerId
@@ -109,6 +111,7 @@ OUTER APPLY (
     WHERE receipt.Ds_CustCode > 0 AND c.Custno=receipt.Ds_CustCode
     HAVING COUNT(*)=1
 ) customer
+LEFT JOIN dbo.vw_PosCustomerOpeningDue o ON o.CustomerId=COALESCE(receipt.PosCreditCustomerId,customer.CustomerId)
 LEFT JOIN dbo.POS_DayMast h
     ON h.Store_No=receipt.Store_No AND h.PosCreditCustomerId=COALESCE(receipt.PosCreditCustomerId,customer.CustomerId)
    AND h.Ds_PayMode=''CREDIT'' AND ISNULL(h.Ds_Cancel,0)=0 AND h.Ds_Amount>0
@@ -152,7 +155,10 @@ OUTER APPLY (
 ) p
 WHERE h.Store_No=@store AND h.PosCreditCustomerId=@customer AND h.Ds_PayMode='CREDIT'
   AND ISNULL(h.Ds_Cancel,0)=0 AND h.Ds_Amount>0
-ORDER BY h.Ds_DateNo,h.id;",
+UNION ALL
+SELECT 0,0,0,0,CONVERT(decimal(18,3),Total),Paid
+FROM dbo.vw_PosCustomerOpeningDue WHERE CustomerId=@customer
+ORDER BY DateNo,Id;",
                 new SqlParameter("@store", store), new SqlParameter("@customer", customerId)).ToList();
         }
 
@@ -209,13 +215,13 @@ ORDER BY CustomerName,id;", new SqlParameter("@q", model.Query),
             return View(model);
         }
 
-        private void LockPosCustomerPayments(string store, int customerId)
+        private void LockPosCustomerPayments(int customerId)
         {
             db.Database.ExecuteSqlCommand(@"
-DECLARE @result int, @resource nvarchar(255)=CONCAT(N'POSCustomerPayment:',@store,N':',@customer);
+DECLARE @result int, @resource nvarchar(255)=CONCAT(N'POSCustomerPayment:',@customer);
 EXEC @result=sys.sp_getapplock @Resource=@resource,@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=5000;
 IF @result<0 THROW 56590,'Customer payment is busy. Try again.',1;",
-                new SqlParameter("@store", store), new SqlParameter("@customer", customerId));
+                new SqlParameter("@customer", customerId));
         }
 
         [HttpPost, ValidateAntiForgeryToken]
@@ -238,13 +244,18 @@ IF @result<0 THROW 56590,'Customer payment is busy. Try again.',1;",
             {
                 using (var tx = db.Database.BeginTransaction(IsolationLevel.ReadCommitted))
                 {
-                    LockPosCustomerPayments(store, customerId);
+                    LockPosCustomerPayments(customerId);
                     int receipt = db.Database.SqlQuery<int>(@"
 SELECT Id FROM dbo.POS_CustomerPayment WHERE RequestId=@request AND StoreCode=@store AND CustomerId=@customer;",
                         new SqlParameter("@request", requestId), new SqlParameter("@store", store),
                         new SqlParameter("@customer", customerId)).SingleOrDefault();
                     if (receipt == 0)
                     {
+                        if (!db.Database.SqlQuery<int>(
+                            "SELECT id FROM dbo.POS_ShareHolder WITH (HOLDLOCK) WHERE id=@id",
+                            new SqlParameter("@id", customerId)).Any())
+                            throw new InvalidOperationException("Select a valid customer.");
+
                         var open = PosCreditInvoices(store, customerId).Where(x => x.Outstanding > 0).ToList();
                         decimal outstanding = open.Sum(x => x.Outstanding);
                         if (payAll && (!expectedOutstanding.HasValue || expectedOutstanding.Value != outstanding))
@@ -270,15 +281,19 @@ SELECT Id FROM dbo.POS_CustomerPayment WHERE RequestId=@request AND StoreCode=@s
                                 if (value == 0) continue;
                                 if (value < 0 || decimal.Round(value, 3) != value ||
                                     !balances.TryGetValue(invoiceIds[index], out var balance) || value > balance)
-                                    throw new InvalidOperationException("An allocation exceeds the current invoice balance or has an invalid amount.");
+                                throw new InvalidOperationException("An allocation exceeds the current outstanding balance or has an invalid amount.");
                                 applied.Add(invoiceIds[index], value);
                             }
                             if (amount.HasValue && amount.Value != applied.Values.Sum())
                                 throw new InvalidOperationException("The payment amount must equal the invoice allocations.");
+                            var openingDue = open.FirstOrDefault(x => x.IsOpeningBalance);
+                            if (openingDue != null && applied.Keys.Any(id => id != 0) &&
+                                (!applied.TryGetValue(0, out var appliedToOpening) || appliedToOpening != openingDue.Outstanding))
+                                throw new InvalidOperationException("Clear the remaining opening balance before applying a payment to credit invoices.");
                         }
                         else
                         {
-                            foreach (var invoice in open)
+                            foreach (var invoice in open.OrderByDescending(x => x.IsOpeningBalance))
                             {
                                 if (remaining == 0) break;
                                 decimal allocation = Math.Min(remaining, invoice.Outstanding);
@@ -294,13 +309,14 @@ IF @pos > 0
     FROM dbo.POS_DaySummary WITH (UPDLOCK, HOLDLOCK)
     WHERE Store_No = @store AND Ds_PosNo = @pos;
 
-INSERT dbo.POS_CustomerPayment(RequestId,StoreCode,CustomerId,Amount,Method,Cashier,CollectionPosNo,CollectionShiftNo)
-OUTPUT inserted.Id VALUES(@request,@store,@customer,@amount,@method,@cashier,NULLIF(@pos,0),@shift);",
+INSERT dbo.POS_CustomerPayment(RequestId,StoreCode,CustomerId,Amount,Method,Cashier,CollectionPosNo,CollectionShiftNo,OpeningBalanceApplied)
+OUTPUT inserted.Id VALUES(@request,@store,@customer,@amount,@method,@cashier,NULLIF(@pos,0),@shift,@opening);",
                             new SqlParameter("@request", requestId), new SqlParameter("@store", store),
                             new SqlParameter("@customer", customerId), new SqlParameter("@amount", applied.Values.Sum()),
                             new SqlParameter("@method", method), new SqlParameter("@cashier", cashier),
-                            new SqlParameter("@pos", GetPosNo())).Single();
-                        foreach (var entry in applied)
+                            new SqlParameter("@pos", GetPosNo()),
+                            new SqlParameter("@opening", applied.TryGetValue(0, out var opening) ? opening : 0m)).Single();
+                        foreach (var entry in applied.Where(entry => entry.Key != 0))
                             db.Database.ExecuteSqlCommand(@"
 INSERT dbo.POS_CustomerPaymentAllocation(PaymentId,InvoiceId,Amount) VALUES(@payment,@invoice,@amount);",
                                 new SqlParameter("@payment", receipt), new SqlParameter("@invoice", entry.Key),
@@ -333,7 +349,7 @@ INSERT dbo.POS_CustomerPaymentAllocation(PaymentId,InvoiceId,Amount) VALUES(@pay
 
             using (var tx = db.Database.BeginTransaction())
             {
-                LockPosCustomerPayments(store, customerId);
+                LockPosCustomerPayments(customerId);
                 int affected = db.Database.ExecuteSqlCommand(@"
 UPDATE dbo.POS_CustomerPayment SET ReversedUtc=SYSUTCDATETIME(),ReversedBy=@cashier,ReversalReason=@reason
 WHERE Id=@receipt AND StoreCode=@store AND CustomerId=@customer AND ReversedUtc IS NULL;",

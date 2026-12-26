@@ -1092,6 +1092,20 @@
             if (code) code.form.addEventListener('reset', function() { code.readOnly = false; document.getElementById(prefix + 'Original').value = ''; });
         });
         fitWorkspace();
+        function revealActiveSidebarLink() {
+            var sidebar = workspace.querySelector('.accounts-sidebar');
+            var active = sidebar && sidebar.querySelector('a[aria-current="page"]');
+            if (!active || sidebar.scrollHeight <= sidebar.clientHeight) return;
+
+            var visibleTop = sidebar.getBoundingClientRect().top + sidebar.clientTop;
+            var link = active.getBoundingClientRect();
+            if (link.top < visibleTop || link.bottom > visibleTop + sidebar.clientHeight)
+                sidebar.scrollTop += link.top - visibleTop - (sidebar.clientHeight - link.height) / 2;
+        }
+        window.requestAnimationFrame(revealActiveSidebarLink);
+        window.addEventListener('pageshow', function () {
+            window.requestAnimationFrame(revealActiveSidebarLink);
+        });
         var postingForm = document.getElementById('postingSetupForm');
         var postingControls = postingForm ? Array.from(postingForm.querySelectorAll('summary, input[type=checkbox], button[type=submit]')) : [];
         var postingPickers = workspace.querySelectorAll('.accounts-posting-picker');

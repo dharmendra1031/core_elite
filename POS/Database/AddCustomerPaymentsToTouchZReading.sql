@@ -20,4 +20,7 @@ IF NOT EXISTS (
 IF COL_LENGTH(N'dbo.POS_DaySummary', N'DueCollectionAmount') IS NULL
     ALTER TABLE dbo.POS_DaySummary ADD DueCollectionAmount decimal(28,3) NULL;
 
+IF COL_LENGTH(N'dbo.POS_DaySummary', N'OpeningBalanceCollectionAmount') IS NULL
+    ALTER TABLE dbo.POS_DaySummary ADD OpeningBalanceCollectionAmount decimal(28,3) NULL;
+
 COMMIT TRANSACTION;

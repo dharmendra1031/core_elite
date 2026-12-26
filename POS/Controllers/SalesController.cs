@@ -767,7 +767,8 @@ namespace POS.Controllers
         private bool CreditSalesEnabled()
         {
             return db.Database.SqlQuery<int>(@"SELECT CASE WHEN COL_LENGTH(N'dbo.POS_DayMast',N'PosCreditCustomerId') IS NOT NULL
-                AND OBJECT_ID(N'dbo.POS_CustomerPaymentAllocation',N'U') IS NOT NULL THEN 1 ELSE 0 END;").Single() == 1;
+                AND OBJECT_ID(N'dbo.POS_CustomerPaymentAllocation',N'U') IS NOT NULL
+                AND OBJECT_ID(N'dbo.vw_PosCustomerOpeningDue',N'V') IS NOT NULL THEN 1 ELSE 0 END;").Single() == 1;
         }
 
         public sealed class CreditCustomerRow

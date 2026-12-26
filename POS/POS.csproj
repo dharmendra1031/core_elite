@@ -302,6 +302,7 @@
     <Compile Include="Controllers\SalesController.cs" />
     <Compile Include="Controllers\SalesController.CustomerPayments.cs" />
     <Content Include="Database\AddPosCustomerPayments.sql" />
+    <Content Include="Database\AddPosCustomerOpeningBalancePayments.sql" />
     <Content Include="Database\AddCustomerPaymentsToTouchZReading.sql" />
     <Content Include="Database\AddCustomerOpeningBalance.sql" />
     <Content Include="Database\AddCustomerCreditLimit.sql" />
@@ -1380,6 +1381,7 @@
     <Content Include="Views\Accounts\_Customers.cshtml" />
     <Content Include="Views\Accounts\_CustomerOpening.cshtml" />
     <Content Include="Views\Accounts\_CreditInvoices.cshtml" />
+    <Content Include="Views\Accounts\PrintCreditInvoices.cshtml" />
     <Content Include="Database\AddCreditSalesAR4.sql" />
     <Content Include="Views\Accounts\_CustomerStatement.cshtml" />
   </ItemGroup>

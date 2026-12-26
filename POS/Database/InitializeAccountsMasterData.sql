@@ -1,9 +1,13 @@
 -- Run in the intended POS database after installing the Accounts schema.
 -- Set the store code and, if needed, both financial-year dates.
+-- Preview first. Set @Apply=1 to initialize accounts and replace the listed posting mappings.
+-- Existing journal entries, posting history and party mappings are preserved.
 SET NOCOUNT ON;
 SET XACT_ABORT ON;
 
 DECLARE @StoreCode nvarchar(50) = N'1';
+DECLARE @Apply bit = 0;
+DECLARE @EnableSalesPosting bit = 0;
 DECLARE @YearStart date = NULL, @YearEnd date = NULL;
 DECLARE @CompanyId int, @YearId int, @LockResult int, @LockResource nvarchar(255);
 
@@ -54,7 +58,47 @@ INSERT @Chart VALUES
     (N'5200', N'Operating Expenses', N'المصروفات التشغيلية', N'Expense', N'5000', 1, N'None', 0),
     (N'5210', N'Rent Expense', N'مصروف الإيجار', N'Expense', N'5200', 0, N'None', 0),
     (N'5220', N'Utilities Expense', N'مصروف الخدمات', N'Expense', N'5200', 0, N'None', 0),
-    (N'5230', N'Inventory Damage Expense', N'مصروف تلف المخزون', N'Expense', N'5200', 0, N'None', 0);
+    (N'5230', N'Inventory Damage Expense', N'مصروف تلف المخزون', N'Expense', N'5200', 0, N'None', 0),
+    (N'1150', N'Knet Clearing', N'تسوية كي نت', N'Asset', N'1100', 0, N'None', 0),
+    (N'1160', N'Payment Link Clearing', N'تسوية روابط الدفع', N'Asset', N'1100', 0, N'None', 0),
+    (N'1170', N'Inter-store Transfer Clearing', N'تسوية التحويلات بين المخازن', N'Asset', N'1100', 0, N'None', 0),
+    (N'1180', N'Visa Clearing', N'تسوية فيزا', N'Asset', N'1100', 0, N'None', 0),
+    (N'1181', N'Mastercard Clearing', N'تسوية ماستركارد', N'Asset', N'1100', 0, N'None', 0),
+    (N'1182', N'American Express Clearing', N'تسوية أمريكان إكسبريس', N'Asset', N'1100', 0, N'None', 0),
+    (N'1190', N'Coupon Clearing', N'تسوية القسائم', N'Asset', N'1100', 0, N'None', 0),
+    (N'3300', N'Opening Stock Offset', N'مقابل المخزون الافتتاحي', N'Equity', N'3000', 0, N'None', 0),
+    (N'4200', N'Sales Returns', N'مردودات المبيعات', N'Revenue', N'4000', 0, N'None', 0);
+
+DECLARE @Roles TABLE (Area varchar(10), PostingRole varchar(20), Code nvarchar(30), PRIMARY KEY (Area,PostingRole));
+INSERT @Roles VALUES
+    ('Sales','Sales','4100'),('Sales','SalesReturn','4200'),('Sales','Cash','1110'),
+    ('Sales','Knet','1150'),('Sales','Link','1160'),('Sales','Visa','1180'),
+    ('Sales','Master','1181'),('Sales','Amex','1182'),('Sales','Coupon','1190'),
+    ('Sales','Receivable','1130'),
+    ('Inventory','Inventory','1140'),('Inventory','SupplierPayable','2110'),
+    ('Inventory','Cash','1110'),('Inventory','OpeningStockOffset','3300'),
+    ('Inventory','DamageExpense','5230'),('Inventory','TransferClearing','1170');
+
+IF OBJECT_ID(N'dbo.ACC_SalesPostingSetup', N'U') IS NULL
+    OR OBJECT_ID(N'dbo.ACC_SalesPostingAccount', N'U') IS NULL
+    OR OBJECT_ID(N'dbo.ACC_InventoryPostingAccount', N'U') IS NULL
+    THROW 51008, 'Install the sales and inventory posting setup schema first.', 1;
+
+IF @Apply=0
+BEGIN
+    SELECT DB_NAME() AS DatabaseName,@StoreCode AS StoreCode,@CompanyId AS CompanyId,
+           @YearStart AS YearStart,@YearEnd AS YearEnd,@EnableSalesPosting AS EnableSalesPostingWhenApplied;
+    SELECT c.Code,c.NameEn,c.AccountType,c.ParentCode,
+           CASE WHEN a.Id IS NULL THEN 'Insert' ELSE 'Verify and reuse' END AS PlannedAction
+    FROM @Chart c LEFT JOIN dbo.ACC_Account a ON a.CompanyId=@CompanyId AND a.Code=c.Code ORDER BY c.Code;
+    SELECT r.Area,r.PostingRole,old.Code AS CurrentCode,old.NameEn AS CurrentLedger,r.Code AS ProposedCode,c.NameEn AS ProposedLedger
+    FROM @Roles r JOIN @Chart c ON c.Code=r.Code
+    LEFT JOIN dbo.ACC_SalesPostingAccount s ON r.Area='Sales' AND s.CompanyId=@CompanyId AND s.PostingRole=r.PostingRole
+    LEFT JOIN dbo.ACC_InventoryPostingAccount i ON r.Area='Inventory' AND i.CompanyId=@CompanyId AND i.PostingRole=r.PostingRole
+    LEFT JOIN dbo.ACC_Account old ON old.CompanyId=@CompanyId AND old.Id=COALESCE(s.AccountId,i.AccountId)
+    ORDER BY r.Area,r.PostingRole;
+    RETURN;
+END;
 
 BEGIN TRY
     BEGIN TRANSACTION;
@@ -65,14 +109,26 @@ BEGIN TRY
     IF @LockResult < 0
         THROW 51003, 'Another accounting update is in progress.', 1;
 
-    IF NOT EXISTS (SELECT 1 FROM dbo.ACC_Account WHERE CompanyId = @CompanyId)
+    IF EXISTS (
+        SELECT 1 FROM @Chart c
+        JOIN dbo.ACC_Account a ON a.CompanyId=@CompanyId AND a.Code=c.Code
+        LEFT JOIN dbo.ACC_Account p ON p.CompanyId=a.CompanyId AND p.Id=a.ParentId
+        WHERE a.AccountType<>c.AccountType OR a.IsGroup<>c.IsGroup OR a.IsActive<>1
+           OR a.CashBankType<>c.CashBankType OR a.IsControl<>c.IsControl
+           OR ISNULL(p.Code,N'')<>ISNULL(c.ParentCode,N'')
+           OR a.NormalBalance<>CASE WHEN c.AccountType IN ('Asset','Expense') OR c.Code=N'4200' THEN 'Debit' ELSE 'Credit' END
+    )
+        THROW 51009, 'An existing starter account code has conflicting ledger settings. Review the chart before applying.', 1;
+
+    DELETE c FROM @Chart c JOIN dbo.ACC_Account a ON a.CompanyId=@CompanyId AND a.Code=c.Code;
+    IF EXISTS (SELECT 1 FROM @Chart)
     BEGIN
         WHILE EXISTS (SELECT 1 FROM @Chart)
         BEGIN
             INSERT dbo.ACC_Account(CompanyId, Code, NameEn, NameAr, AccountType,
                 ParentId, IsGroup, NormalBalance, IsControl, CashBankType)
             SELECT @CompanyId, c.Code, c.NameEn, c.NameAr, c.AccountType, p.Id, c.IsGroup,
-                CASE WHEN c.AccountType IN ('Asset','Expense') THEN 'Debit' ELSE 'Credit' END,
+                CASE WHEN c.AccountType IN ('Asset','Expense') OR c.Code=N'4200' THEN 'Debit' ELSE 'Credit' END,
                 c.IsControl, c.CashBankType
             FROM @Chart c
             LEFT JOIN dbo.ACC_Account p ON p.CompanyId = @CompanyId AND p.Code = c.ParentCode
@@ -135,11 +191,34 @@ BEGIN TRY
             @CompanyId, @YearStart, @YearEnd, @YearId OUTPUT;
     END;
 
+    UPDATE dbo.ACC_SalesPostingSetup SET IsEnabled=@EnableSalesPosting WHERE CompanyId=@CompanyId;
+    IF @@ROWCOUNT=0
+        INSERT dbo.ACC_SalesPostingSetup (CompanyId,IsEnabled) VALUES (@CompanyId,@EnableSalesPosting);
+
+    UPDATE s SET AccountId=a.Id
+    FROM dbo.ACC_SalesPostingAccount s JOIN @Roles r ON r.Area='Sales' AND r.PostingRole=s.PostingRole
+    JOIN dbo.ACC_Account a ON a.CompanyId=s.CompanyId AND a.Code=r.Code
+    WHERE s.CompanyId=@CompanyId AND s.AccountId<>a.Id;
+    INSERT dbo.ACC_SalesPostingAccount(CompanyId,PostingRole,AccountId)
+    SELECT @CompanyId,r.PostingRole,a.Id FROM @Roles r JOIN dbo.ACC_Account a ON a.CompanyId=@CompanyId AND a.Code=r.Code
+    WHERE r.Area='Sales' AND NOT EXISTS (SELECT 1 FROM dbo.ACC_SalesPostingAccount s WHERE s.CompanyId=@CompanyId AND s.PostingRole=r.PostingRole);
+
+    UPDATE i SET AccountId=a.Id
+    FROM dbo.ACC_InventoryPostingAccount i JOIN @Roles r ON r.Area='Inventory' AND r.PostingRole=i.PostingRole
+    JOIN dbo.ACC_Account a ON a.CompanyId=i.CompanyId AND a.Code=r.Code
+    WHERE i.CompanyId=@CompanyId AND i.AccountId<>a.Id;
+    INSERT dbo.ACC_InventoryPostingAccount(CompanyId,PostingRole,AccountId)
+    SELECT @CompanyId,r.PostingRole,a.Id FROM @Roles r JOIN dbo.ACC_Account a ON a.CompanyId=@CompanyId AND a.Code=r.Code
+    WHERE r.Area='Inventory' AND NOT EXISTS (SELECT 1 FROM dbo.ACC_InventoryPostingAccount i WHERE i.CompanyId=@CompanyId AND i.PostingRole=r.PostingRole);
+
     COMMIT TRANSACTION;
 
     SELECT @StoreCode AS StoreCode, @CompanyId AS CompanyId, @YearId AS FinancialYearId,
            (SELECT COUNT(*) FROM dbo.ACC_Account WHERE CompanyId = @CompanyId) AS AccountCount,
            (SELECT COUNT(*) FROM dbo.ACC_Period WHERE CompanyId = @CompanyId) AS PeriodCount;
+    SELECT r.Area,r.PostingRole,a.Code,a.NameEn
+    FROM @Roles r JOIN dbo.ACC_Account a ON a.CompanyId=@CompanyId AND a.Code=r.Code
+    ORDER BY r.Area,r.PostingRole;
 END TRY
 BEGIN CATCH
     IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;

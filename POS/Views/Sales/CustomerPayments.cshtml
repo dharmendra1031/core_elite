@@ -106,7 +106,7 @@
                 <h2 class="cp-title mb-1">@Model.Customer.CustomerName</h2>
                 <p class="cp-muted mb-2">Customer #@Model.Customer.Custno / @Model.Customer.MobileNo</p>
                 <dl class="cp-summary">
-                    <div><dt>Invoiced</dt><dd>@(Model.Invoices.Sum(x => x.Total).ToString("N3")) KD</dd></div>
+                    <div><dt>Total charges</dt><dd>@(Model.Invoices.Sum(x => x.Total).ToString("N3")) KD</dd></div>
                     <div><dt>Paid</dt><dd>@(Model.Invoices.Sum(x => x.Paid).ToString("N3")) KD</dd></div>
                     <div class="cp-due"><dt>Outstanding</dt><dd>@outstanding.ToString("N3") KD</dd></div>
                 </dl>
@@ -121,7 +121,7 @@
                 <input type="hidden" name="expectedOutstanding" value="@outstanding.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)" />
                 <div class="table-responsive cp-grid">
                     <table class="table table-sm table-striped">
-                        <thead><tr><th>Invoice</th><th>Date</th><th class="cp-money">Total</th><th class="cp-money">Paid</th><th class="cp-money">Outstanding</th><th>Status</th><th>Apply (KD)</th></tr></thead>
+                        <thead><tr><th>Invoice / balance</th><th>Date</th><th class="cp-money">Total</th><th class="cp-money">Paid</th><th class="cp-money">Outstanding</th><th>Status</th><th>Apply (KD)</th></tr></thead>
                         <tbody>
                             @if (Model.Invoices.Count == 0)
                             {
@@ -131,8 +131,17 @@
                             {
                                 var date = invoice.DateNo.ToString("00000000");
                                 <tr>
-                                    <td><strong>#@invoice.InvoiceNo</strong> <span class="cp-muted">? POS @invoice.PosNo</span></td>
-                                    <td>@(date.Substring(6,2) + "-" + date.Substring(4,2) + "-" + date.Substring(0,4))</td>
+                                    <td>
+                                        @if (invoice.IsOpeningBalance)
+                                        {
+                                            <strong>Opening Balance</strong>
+                                        }
+                                        else
+                                        {
+                                            <strong>#@invoice.InvoiceNo</strong> <span class="cp-muted">POS @invoice.PosNo</span>
+                                        }
+                                    </td>
+                                    <td>@(invoice.IsOpeningBalance ? "-" : date.Substring(6,2) + "-" + date.Substring(4,2) + "-" + date.Substring(0,4))</td>
                                     <td class="cp-money">@invoice.Total.ToString("N3")</td><td class="cp-money">@invoice.Paid.ToString("N3")</td>
                                     <td class="cp-money"><strong>@invoice.Outstanding.ToString("N3")</strong></td>
                                     <td><span class="cp-status @(invoice.Outstanding == 0 ? "cp-paid" : invoice.Paid > 0 ? "cp-partial" : "cp-unpaid")">
@@ -161,7 +170,7 @@
                             <button type="submit" name="payAll" value="true" class="btn btn-outline-success"
                                     onclick="return confirm('Record payment for the full outstanding balance?');">Pay All</button></div>
                     </div>
-                    <p class="cp-muted small mt-2 mb-0">Payment amounts apply oldest first. Use Apply (KD) to assign amounts to specific invoices.</p>
+                    <p class="cp-muted small mt-2 mb-0">Payments clear the opening balance first, then apply to the oldest invoices. For manual allocations, clear any remaining opening balance before allocating to invoices.</p>
                 }
             }
 
