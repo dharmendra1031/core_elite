@@ -139,6 +139,15 @@
 .accounts-form .form-control:focus { border-color: var(--accounts-accent); box-shadow: 0 0 0 3px var(--accounts-soft); }
 .accounts-range, .accounts-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .accounts-range label { margin: 0 !important; }
+.advance-receipt-filters { align-items: flex-end; }
+.advance-receipt-filters > div { flex: 0 1 13rem; min-width: 0; }
+.advance-receipt-filters > div .form-control { width: 100%; max-width: none; }
+.advance-receipt-filters > .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 40px;
+}
 .accounts-range input[type="text"] { width: auto; max-width: 100%; margin: 0 !important; }
 .accounts-actions { justify-content: flex-end; }
 
@@ -251,3 +260,52 @@
 .accounts-posting-results button:hover,
 .accounts-posting-results button:focus { background: var(--accounts-soft); }
 .accounts-posting-empty { padding: 6px 8px; }
+
+.accounts-outstanding-report {
+    display: flex;
+    flex-direction: column;
+}
+
+.accounts-workspace.is-viewport-fitted .accounts-outstanding-report {
+    height: 100%;
+}
+
+.accounts-outstanding-report > :not(.accounts-outstanding-grid) {
+    flex-shrink: 0;
+}
+
+.accounts-outstanding-report > .accounts-outstanding-grid {
+    min-height: 6rem;
+    max-height: 55vh;
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+
+.accounts-outstanding-grid thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    box-shadow: inset 0 -1px var(--accounts-line);
+}
+
+.accounts-audit-report {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    min-width: 0;
+}
+
+.accounts-workspace.is-viewport-fitted .accounts-audit-report {
+    height: 100%;
+}
+
+.accounts-audit-report > .accounts-audit-grid {
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+
+.accounts-audit-grid thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    box-shadow: inset 0 -1px var(--accounts-line);
+}
