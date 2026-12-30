@@ -287,13 +287,6 @@ $('#Submit').click(async function (e) {
    
 
     var obj = new FormData($('#Itemform')[0]);
-    obj.set('ItemCodePreview', $('#Item_BarCode').data('preview') || '');
-    $('#Itemform .barcode').each(function () {
-        var generatedBarcode = $(this).data('generatedBarcode');
-        if (generatedBarcode && this.value === generatedBarcode) {
-            obj.append('GeneratedPackingBarcodes', generatedBarcode);
-        }
-    });
     var image = document.getElementById('file1').files[0];
     var saveButton = $(this);
     saveButton.prop('disabled', true);
@@ -327,7 +320,6 @@ $('#Submit').click(async function (e) {
 
                 swal({
                     title: response.message || "Saved Successfully",
-                    text: response.itemCode || '',
                     icon: "success",
                     timer: 2000
                 });
@@ -417,7 +409,7 @@ function ItemBlank() {
     $("#Item_CountryId").val('');
     $("#Item_Product_NameArb").val('');
     $('#ItemID').val('');
-    $('#Item_BarCode').prop('readonly', false).removeData('preview');
+    $('#Item_BarCode').prop('readonly', false);
 
     $('#GroupDropdownBtn').removeClass('disabled').css({
         'pointer-events': 'auto',
@@ -440,7 +432,7 @@ function ItemBlank() {
     $('#Item_ddnGroup').prop('selectedIndex', 0);
     $('#Item_SubGroupName').prop('selectedIndex', 0);
     $("#imagePreviewLiscence").attr('src', '/Images/default.png');
-    $(".barcode").val('').removeData('generatedBarcode');
+    $(".barcode").val('');
     $(".packing").val('');
     $(".cost").val('');
     $(".price").val('');
@@ -469,25 +461,32 @@ function setGroupText(groupId) {
     }
 }
 
-let groupDropdownRequest;
 function loadGroupDropdown(term, callback) {
 
-    if (groupDropdownRequest) groupDropdownRequest.abort();
-    groupDropdownRequest = $.ajax({
+    $.ajax({
         url: '/ItemCreation/SearchGroup',
         type: 'GET',
         data: { term: term },
         success: function (data) {
 
-            groupDropdown.render(data);
+            var menu = $("#GroupDropdownMenu");
+            menu.empty();
+
+            $.each(data, function (i, item) {
+                var html = '<div class="dropdown-item dyn-item" data-value="' + item.id + '">'
+                    + item.text +
+                    '</div>';
+
+                menu.append(html);
+            });
 
             // IMPORTANT: call callback AFTER binding
             if (callback) {
                 callback();
             }
         },
-        error: function (_, status) {
-            if (status !== 'abort') console.error("Failed to load group dropdown");
+        error: function () {
+            console.error("Failed to load group dropdown");
         }
     });
 }
@@ -676,7 +675,7 @@ function RowDoubleClick() {
     });
 }
 
-$('#txItemSearch').on('input', function () {
+$('#txItemSearch').on('keyup', function () {
     loadItems(1); // always start from page 1
 });
 //GLOBAL FUNCTION
@@ -836,13 +835,12 @@ function initSearchableDropdown(config) {
 
     // Open dropdown
     btn.on('click', function () {
-        search.val("");
         config.load("");
         setTimeout(() => search.focus(), 100);
     });
 
     // Search typing
-    search.on("input", function (e) {
+    search.on("keyup", function (e) {
         e.stopPropagation();
         config.load($(this).val());
     });
@@ -1049,13 +1047,12 @@ function generateItemCode() {
         { groupCode: groupCode, subGroupCode: subGroupCode },
         function (res) {
             if (res.success) {
-                $("#Item_BarCode").val(res.code).data('preview', res.code);
+                $("#Item_BarCode").val(res.code);
             }
         });
 }
 
 let subDropdown;
-let subGroupDropdownRequest;
 
 $(document).ready(function () {
 
@@ -1069,7 +1066,6 @@ $(document).ready(function () {
 
             var groupCode = groupCodeParam || $("#GroupId").val();
             var menu = $("#SubGroupDropdownMenu");
-            if (subGroupDropdownRequest) subGroupDropdownRequest.abort();
 
             if (!groupCode || groupCode == "0") {
                 menu.find(".dyn-item").remove();
@@ -1077,10 +1073,10 @@ $(document).ready(function () {
                 return;
             }
 
-            subGroupDropdownRequest = $.getJSON('/ItemCreation/SearchSubGroup',
+            $.getJSON('/ItemCreation/SearchSubGroup',
                 { term: term, groupCode: groupCode },
                 function (data) {
-                    if (String($("#GroupId").val()) === String(groupCode)) subDropdown.render(data);
+                    subDropdown.render(data);
                 });
         },
 
@@ -1104,7 +1100,11 @@ $(document).ready(function () {
 
         load: function (term) {
 
-            loadGroupDropdown(term);
+            $.getJSON('/ItemCreation/SearchGroup',
+                { term: term },
+                function (data) {
+                    groupDropdown.render(data);
+                });
         },
 
         //onSelect: function (val) {

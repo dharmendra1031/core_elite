@@ -125,7 +125,7 @@ function autocopleteOff() {
     });
 }
 // Global: zero value par focus aaye to complete value select ho
-$(document).on('focusin', 'input:text:not([readonly]):not([data-skip-numeric-autoselect])', function () {
+$(document).on('focusin', 'input:text:not([readonly])', function () {
     var input = this;
     var value = $.trim(input.value);
 

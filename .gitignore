@@ -8,17 +8,3 @@
 **/bin/
 **/obj/
 *.rar
-
-*.zip
-*.rar
-*.bak
-*.mdf
-*.ldf
-*.pfx
-*.pubxml.user
-**/bin/
-**/obj/
-.vs/
-**/Web*.config
-**/appsettings*.json
-**/*secret*.json

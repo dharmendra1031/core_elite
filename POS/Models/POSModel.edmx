@@ -730,8 +730,6 @@ warning 6002: The table/view 'POSDBM.dbo.POS_PurchaseHD' does not have a primary
           <Property Name="id" Type="int" StoreGeneratedPattern="Identity" Nullable="false" />
           <Property Name="Custno" Type="int" />
           <Property Name="Purchaseamt" Type="decimal" Precision="18" Scale="3" />
-          <Property Name="OpeningBalance" Type="decimal" Precision="18" Scale="3" Nullable="false" />
-          <Property Name="CreditLimit" Type="decimal" Precision="18" Scale="3" />
           <Property Name="CustomerName" Type="nvarchar" MaxLength="50" />
           <Property Name="MobileNo" Type="nvarchar" MaxLength="10" />
         </EntityType>
@@ -799,7 +797,6 @@ warning 6002: The table/view 'POSDBM.dbo.POS_Supplier' does not have a primary k
             <PropertyRef Name="id" />
           </Key>
           <Property Name="id" Type="int" StoreGeneratedPattern="Identity" Nullable="false" />
-          <Property Name="StoreCode" Type="nvarchar" MaxLength="64" />
           <Property Name="SUPP_CODE" Type="nvarchar" MaxLength="10" />
           <Property Name="SUPP_NAME" Type="nvarchar" MaxLength="255" />
           <Property Name="SUPP_NAME_ENG" Type="nvarchar" MaxLength="255" />
@@ -1599,8 +1596,6 @@ warning 6002: The table/view 'POSDBM.dbo.POS_Supplier' does not have a primary k
           <Property Name="id" Type="Int32" Nullable="false" annotation:StoreGeneratedPattern="Identity" />
           <Property Name="Custno" Type="Int32" />
           <Property Name="Purchaseamt" Type="Decimal" Precision="18" Scale="3" />
-          <Property Name="OpeningBalance" Type="Decimal" Precision="18" Scale="3" Nullable="false" />
-          <Property Name="CreditLimit" Type="Decimal" Precision="18" Scale="3" />
           <Property Name="CustomerName" Type="String" MaxLength="50" FixedLength="false" Unicode="true" />
           <Property Name="MobileNo" Type="String" MaxLength="10" FixedLength="false" Unicode="true" />
         </EntityType>
@@ -1619,7 +1614,6 @@ warning 6002: The table/view 'POSDBM.dbo.POS_Supplier' does not have a primary k
             <PropertyRef Name="id" />
           </Key>
           <Property Name="id" Type="Int32" Nullable="false" annotation:StoreGeneratedPattern="Identity" />
-          <Property Name="StoreCode" Type="String" MaxLength="64" FixedLength="false" Unicode="true" />
           <Property Name="SUPP_CODE" Type="String" MaxLength="10" FixedLength="false" Unicode="true" />
           <Property Name="SUPP_NAME" Type="String" MaxLength="255" FixedLength="false" Unicode="true" />
           <Property Name="SUPP_NAME_ENG" Type="String" MaxLength="255" FixedLength="false" Unicode="true" />
@@ -2702,8 +2696,6 @@ warning 6002: The table/view 'POSDBM.dbo.POS_Supplier' does not have a primary k
                 <ScalarProperty Name="id" ColumnName="id" />
                 <ScalarProperty Name="Custno" ColumnName="Custno" />
                 <ScalarProperty Name="Purchaseamt" ColumnName="Purchaseamt" />
-                <ScalarProperty Name="OpeningBalance" ColumnName="OpeningBalance" />
-                <ScalarProperty Name="CreditLimit" ColumnName="CreditLimit" />
                 <ScalarProperty Name="CustomerName" ColumnName="CustomerName" />
               </MappingFragment>
             </EntityTypeMapping>
@@ -2722,7 +2714,6 @@ warning 6002: The table/view 'POSDBM.dbo.POS_Supplier' does not have a primary k
           <EntitySetMapping Name="POS_Suppliers">
             <EntityTypeMapping TypeName="POSDBMModel.POS_Suppliers">
               <MappingFragment StoreEntitySet="POS_Suppliers">
-                <ScalarProperty Name="StoreCode" ColumnName="StoreCode" />
                 <ScalarProperty Name="UpdatedBy" ColumnName="UpdatedBy" />
                 <ScalarProperty Name="UpdatedAt" ColumnName="UpdatedAt" />
                 <ScalarProperty Name="CreatedBy" ColumnName="CreatedBy" />

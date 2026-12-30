@@ -24,6 +24,7 @@
 
 <input type="hidden" id="hdnTransType" value="New" />
 <input type="hidden" id="hdnLoadedStatus" value="" />
+<input type="hidden" id="hdnFinancialYear" value="@ViewBag.FinancialYear" />
 <input type="hidden" id="hdnToday" value="@ViewBag.Today" />
 <input type="hidden" id="hdnSelectedRow" value="" />
 <input type="hidden" id="hdnStoreTarget" value="" />
@@ -69,7 +70,7 @@
                 <div class="tv-header-row tv-store-row">
                     <div class="form-group tv-fy">
                         <label>@T("Year", "السنة")</label>
-                        <input id="txtYear" type="text" class="form-control input-sm tv-input readonly" placeholder="@(lang.StartsWith("ar") ? "تحدد عند الحفظ" : "Assigned on save")" readonly />
+                        <input id="txtYear" type="text" class="form-control input-sm tv-input readonly" readonly />
                     </div>
 
                     <div class="form-group tv-code">
@@ -335,5 +336,5 @@
             ? window.jQuery.fn.datepicker
             : null;
     </script>
-    <script src="@(Url.Content("~/Scripts/InventoryModule/TransferVoucher.js") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Scripts/InventoryModule/TransferVoucher.js")).Ticks)"></script>
+    <script src="@Url.Content("~/Scripts/InventoryModule/TransferVoucher.js")"></script>
 }

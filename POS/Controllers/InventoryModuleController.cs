@@ -129,6 +129,7 @@ namespace POS.Controllers
             ViewBag.IsAdmin = isAdmin;
             ViewBag.StoreCode = isAdmin ? string.Empty : sessionStoreCode;
             ViewBag.StoreName = isAdmin ? string.Empty : sessionStoreName;
+            ViewBag.FinancialYear = GetFinancialYear();
             //ViewBag.Today = DateTime.Now.ToString("dd-MM-yyyy");
             ViewBag.Today = DateTime.Now.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture);
 
@@ -159,6 +160,7 @@ namespace POS.Controllers
             ViewBag.IsAdmin = isAdmin;
             ViewBag.StoreCode = isAdmin ? string.Empty : sessionStoreCode;
             ViewBag.StoreName = isAdmin ? string.Empty : sessionStoreName;
+            ViewBag.FinancialYear = GetFinancialYear();
             ViewBag.Today = DateTime.Now.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture);
 
             return View();
@@ -566,7 +568,10 @@ ORDER BY ItemName, Packing, p.UnitID, Barcode;";
                             ? (object)request.VoucherNo.Value
                             : DBNull.Value;
                     cmd.Parameters.Add("@VoucherDate", SqlDbType.DateTime).Value = voucherDate;
-                    cmd.Parameters.Add("@FinancialYear", SqlDbType.NVarChar, 20).Value = DBNull.Value;
+                    cmd.Parameters.Add("@FinancialYear", SqlDbType.NVarChar, 20).Value =
+                        string.IsNullOrWhiteSpace(request.FinancialYear)
+                            ? (object)DBNull.Value
+                            : request.FinancialYear.Trim();
                     cmd.Parameters.Add("@FromStoreCode", SqlDbType.NVarChar, 20).Value = request.FromStoreCode;
                     cmd.Parameters.Add("@ToStoreCode", SqlDbType.NVarChar, 20).Value = request.ToStoreCode.Trim();
                     cmd.Parameters.Add("@Remarks", SqlDbType.NVarChar, 300).Value =
@@ -581,14 +586,11 @@ ORDER BY ItemName, Packing, p.UnitID, Barcode;";
                     itemParam.Value = tvp;
 
                     con.Open();
-                    using (var transaction = con.BeginTransaction())
+                    using (SqlDataReader reader = cmd.ExecuteReader())
                     {
-                        cmd.Transaction = transaction;
-                        using (SqlDataReader reader = cmd.ExecuteReader())
+                        if (reader.Read())
                         {
-                            if (!reader.Read())
-                                return Json(new { success = false, message = Msg("No response received from save procedure.", "لم يتم استلام نتيجة الحفظ.") });
-                            var result = new
+                            return Json(new
                             {
                                 success = Convert.ToInt32(reader["Success"]) == 1,
                                 voucherID = Convert.ToInt32(reader["VoucherID"]),
@@ -596,18 +598,12 @@ ORDER BY ItemName, Packing, p.UnitID, Barcode;";
                                 voucherType = Convert.ToString(reader["VoucherType"]),
                                 fromStoreCode = effectiveFromStoreCode,
                                 message = Convert.ToString(reader["Message"])
-                            };
-                            reader.Close();
-                            if (result.success)
-                            {
-                                // Automatic Accounts posting is temporarily paused.
-                                // PostTransferAccounting(con, transaction, result.voucherID, transType, userName);
-                                transaction.Commit();
-                            }
-                            return Json(result);
+                            });
                         }
                     }
                 }
+
+                return Json(new { success = false, message = Msg("No response received from save procedure.", "لم يتم استلام نتيجة الحفظ.") });
             }
             catch (SqlException ex)
             {
@@ -619,19 +615,6 @@ ORDER BY ItemName, Packing, p.UnitID, Barcode;";
             }
         }
 
-        private static void PostTransferAccounting(SqlConnection connection, SqlTransaction transaction,
-            int voucherId, string operation, string actor, DateTime? cancelDate = null)
-        {
-            using (var command = new SqlCommand("dbo.usp_PostStoreTransferAccounting", connection, transaction))
-            {
-                command.CommandType = CommandType.StoredProcedure;
-                command.Parameters.Add("@VoucherId", SqlDbType.Int).Value = voucherId;
-                command.Parameters.Add("@Operation", SqlDbType.VarChar, 6).Value = operation;
-                command.Parameters.Add("@Actor", SqlDbType.NVarChar, 128).Value = actor;
-                command.Parameters.Add("@CancelDate", SqlDbType.Date).Value = (object)cancelDate ?? DBNull.Value;
-                command.ExecuteNonQuery();
-            }
-        }
 
         [HttpPost]
         public JsonResult DeleteTransferVoucher(InventoryVoucherCancelRequest request)
@@ -670,31 +653,21 @@ ORDER BY ItemName, Packing, p.UnitID, Barcode;";
                             : request.Remarks.Trim();
 
                     con.Open();
-                    using (var transaction = con.BeginTransaction())
+                    using (SqlDataReader reader = cmd.ExecuteReader())
                     {
-                        cmd.Transaction = transaction;
-                        using (SqlDataReader reader = cmd.ExecuteReader())
+                        if (reader.Read())
                         {
-                            if (!reader.Read())
-                                return Json(new { success = false, message = Msg("No response received from cancel procedure.", "لم يتم استلام نتيجة الإلغاء.") });
-                            var result = new
+                            return Json(new
                             {
                                 success = Convert.ToInt32(reader["Success"]) == 1,
                                 voucherNo = Convert.ToInt32(reader["VoucherNo"]),
                                 message = Convert.ToString(reader["Message"])
-                            };
-                            // int voucherId = result.success ? Convert.ToInt32(reader["VoucherID"]) : 0;
-                            reader.Close();
-                            if (result.success)
-                            {
-                                // Automatic Accounts posting is temporarily paused.
-                                // PostTransferAccounting(con, transaction, voucherId, "CANCEL", userName, DateTime.Today);
-                                transaction.Commit();
-                            }
-                            return Json(result);
+                            });
                         }
                     }
                 }
+
+                return Json(new { success = false, message = Msg("No response received from cancel procedure.", "لم يتم استلام نتيجة الإلغاء.") });
             }
             catch (SqlException ex)
             {
@@ -1194,6 +1167,13 @@ AS DECIMAL(18,3));";
             if (status.Equals("CANCELLED", StringComparison.OrdinalIgnoreCase))
                 return "ملغي";
             return status;
+        }
+
+        private string GetFinancialYear()
+        {
+            int currentYear = DateTime.Now.Year;
+            int startYear = DateTime.Now.Month >= 4 ? currentYear : currentYear - 1;
+            return startYear + "-" + (startYear + 1);
         }
 
         protected override void Dispose(bool disposing)

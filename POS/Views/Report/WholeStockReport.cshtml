@@ -1,5 +1,6 @@
 ﻿
 @{
+    ViewBag.Title = "WholeStockReport";
     Layout = "~/Views/Shared/_Layout.cshtml";
 
     string currentLanguage =
@@ -11,9 +12,8 @@
             "ar",
             StringComparison.OrdinalIgnoreCase);
 
-    ViewBag.Title = isArabic ? "تقرير المخزون الشامل" : "Whole Stock Report";
-    var direction = isArabic ? "rtl" : "ltr";
-    var alignment = isArabic ? "text-right" : "text-left";
+    ViewBag.formClass = isArabic ? "text-right" : "";
+    ViewBag.dir1 = isArabic ? "rtl" : "ltr";
 
     string userType =
         Convert.ToString(Session["usertype"] ?? "")
@@ -47,18 +47,18 @@
         ).Trim();
 }
 
-<div class="container mt-5 @alignment" dir="@direction">
+<div class="container mt-5">
     <div class="card shadow mt-5">
         <div class="card-header bg-secondary text-white">
-            <h4 class="mb-0">@ViewBag.Title</h4>
+            <h4 class="mb-0">Whole Stock Report</h4>
         </div>
         <div class="card-body">
             @using (Html.BeginForm("WholeStockReport", "Report", FormMethod.Post, new { target = "_blank", id = "inventoryReportForm", autocomplete = "off" }))
             {
-                <div class="form-row">
+                <div class="row">
 
-                    <div class="form-group col-sm-4 col-md-2">
-                        <label for="txtReportStoreCode">@(isArabic ? "رمز المخزن" : "Store Code")</label>
+                    <div class="col-md-2 px-1">
+                        <label>Store Code</label>
                         <div class="input-group">
                             <input type="text"
                                    name="StoreCode"
@@ -84,8 +84,8 @@
                         </div>
                     </div>
 
-                    <div class="form-group col-sm-8 col-md-4">
-                        <label for="txtReportStoreName">@(isArabic ? "اسم المخزن" : "Store Name")</label>
+                    <div class="col-md-4 px-1">
+                        <label>Store Name</label>
                         <input type="text"
                                name="StoreName"
                                id="txtReportStoreName"
@@ -94,20 +94,18 @@
                                readonly="readonly" />
                     </div>
 
-                    <div class="form-group col-sm-4 col-md-2">
-                        <label for="txtItemCode">@(isArabic ? "الباركود / رقم الصنف" : "Barcode/Product No.")</label>
+                    <div class="col-md-2 px-1">
+                        <label>Barcode/Product No.</label>
                         <input type="text" name="ItemCode" id="txtItemCode" class="form-control form-control-sm focusOnEnter" />
                     </div>
 
-                    <div class="form-group col-sm-8 col-md-4">
-                        <label for="txtItemName">@(isArabic ? "اسم الصنف" : "Item Name")</label>
+                    <div class="col-md-4 px-1">
+                        <label>Item Name</label>
                         <input type="text" name="ItemName" id="txtItemName" class="form-control form-control-sm bg-light" readonly="readonly" />
                     </div>
 
-                </div>
-                <div class="form-row align-items-end">
-                    <div class="form-group col-sm-6 col-md-2">
-                        <label for="txtReportDateFromDisplay">@(isArabic ? "من تاريخ" : "From Date")</label>
+                    <div class="col-md-2 px-1">
+                        <label>From Date</label>
                         <input type="text" id="txtReportDateFromDisplay"
                                placeholder="dd-MM-yyyy" maxlength="10" autocomplete="off" dir="ltr" lang="en"
                                data-post-target="#txtReportDateFrom"
@@ -115,8 +113,8 @@
                         <input type="hidden" name="DateFrom" id="txtReportDateFrom" />
                     </div>
 
-                    <div class="form-group col-sm-6 col-md-2">
-                        <label for="txtReportDateToDisplay">@(isArabic ? "إلى تاريخ" : "To Date")</label>
+                    <div class="col-md-2 px-1">
+                        <label>To Date</label>
                         <input type="text" id="txtReportDateToDisplay"
                                placeholder="dd-MM-yyyy" maxlength="10" autocomplete="off" dir="ltr" lang="en"
                                data-post-target="#txtReportDateTo"
@@ -124,16 +122,16 @@
                         <input type="hidden" name="DateTo" id="txtReportDateTo" />
                     </div>
 
-                    <div class="form-group col-sm-6 col-md-2">
-                        <label for="wholeStockReportType">@(isArabic ? "نوع التقرير" : "Report Type")</label>
-                        <select id="wholeStockReportType" name="ReportType" class="form-control form-control-sm focusOnEnter">
-                            <option value="DETAILS">@(isArabic ? "تفصيلي" : "Details")</option>
-                            <option value="SUMMARY">@(isArabic ? "ملخص" : "Summary")</option>
+                    <div class="col-md-2 px-1">
+                        <label>Report Type</label>
+                        <select name="ReportType" class="form-control form-control-sm focusOnEnter">
+                            <option value="DETAILS">Details</option>
+                            <option value="SUMMARY">Summary</option>
                         </select>
                     </div>
 
-                    <div class="form-group col-sm-auto">
-                        <button type="submit" class="btn btn-sm btn-primary">@(isArabic ? "طباعة" : "Print")</button>
+                    <div class="col-md-1" style="margin-top:25px;">
+                        <button type="submit" class="btn btn-primary">Print</button>
                     </div>
 
                 </div>
@@ -142,7 +140,7 @@
     </div>
 </div>
 
-<div class="modal fade @alignment" dir="@direction"
+<div class="modal fade"
      id="ReportStoreModal"
      tabindex="-1">
 
@@ -173,14 +171,14 @@
                         <input type="text"
                                id="txtReportStoreSearchCode"
                                class="form-control form-control-sm"
-                               placeholder="@(isArabic ? "رمز المخزن" : "Store Code")" />
+                               placeholder="@(isArabic ? "رمز المتجر" : "Store Code")" />
                     </div>
 
                     <div class="col-md-5 px-1">
                         <input type="text"
                                id="txtReportStoreSearchName"
                                class="form-control form-control-sm"
-                               placeholder="@(isArabic ? "اسم المخزن" : "Store Name")" />
+                               placeholder="@(isArabic ? "اسم المتجر" : "Store Name")" />
                     </div>
 
                     <div class="col-md-2 px-1">
@@ -204,8 +202,8 @@
 
                         <thead class="header-fixed header border border-info text-white">
                             <tr class="text-center">
-                                <th>@(isArabic ? "رمز المخزن" : "Store Code")</th>
-                                <th>@(isArabic ? "اسم المخزن" : "Store Name")</th>
+                                <th>@(isArabic ? "رمز المتجر" : "Store Code")</th>
+                                <th>@(isArabic ? "اسم المتجر" : "Store Name")</th>
                             </tr>
                         </thead>
 
@@ -219,7 +217,7 @@
     </div>
 </div>
 
-@section scripts {
+<script src="~/Scripts/jquery-3.7.1.min.js"></script>
 <script>
 $(document).ready(function () {
     $("#txtItemCode").on("blur", function () {
@@ -231,7 +229,7 @@ $(document).ready(function () {
         $.ajax({
             url: '@Url.Action("GetItem", "Purchase")',
             type: 'GET',
-            data: { code: code, storeCode: $.trim($("#txtReportStoreCode").val()) },
+            data: { code: code },
             dataType: 'json',
             success: function (response) {
                 if (response && response.length > 0) {
@@ -241,12 +239,12 @@ $(document).ready(function () {
                 }
                 else {
                     $("#txtItemName").val("");
-                    alert(@Html.Raw(HttpUtility.JavaScriptStringEncode(isArabic ? "لم يتم العثور على الصنف." : "Item not found.", true)));
+                    alert("Item not found.");
                     $("#txtItemCode").focus();
                 }
             },
             error: function () {
-                alert(@Html.Raw(HttpUtility.JavaScriptStringEncode(isArabic ? "تعذر جلب بيانات الصنف." : "Unable to fetch item.", true)));
+                alert("Unable to fetch item.");
             }
         });
     });
@@ -283,7 +281,7 @@ $(function () {
 
                     alert(result && result.message
                         ? result.message
-                        : @Html.Raw(HttpUtility.JavaScriptStringEncode(isArabic ? "لم يتم العثور على المخزن." : "Store not found.", true)));
+                        : "Store not found.");
 
                     $("#txtReportStoreCode").focus();
                 }
@@ -291,7 +289,7 @@ $(function () {
             error: function () {
 
                 $("#txtReportStoreName").val("");
-                alert(@Html.Raw(HttpUtility.JavaScriptStringEncode(isArabic ? "تعذر جلب بيانات المخزن." : "Unable to fetch store details.", true)));
+                alert("Unable to fetch store details.");
             }
         });
 
@@ -300,5 +298,6 @@ $(function () {
 });
 
 </script>
+@section scripts {
     @Html.Partial("_GregorianReportDates")
 }

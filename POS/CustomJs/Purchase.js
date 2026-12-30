@@ -1980,7 +1980,7 @@ function savePurchase() {
                 swal({
                     title: "Failed: " + result.message,
                     icon: "error",
-                    timer: 4000
+                    timer: 2000
                 });
             }
 
@@ -2049,7 +2049,7 @@ function searchSupplier(moveNext) {
     $.ajax({
         type: 'GET',
         url: '/Purchase/GetSuppCode',
-        data: { SuppCode: suppCode, storeCode: $.trim($('#txtStoreCode').val()) },
+        data: { SuppCode: suppCode },
         cache: false
     }).done(function (data) {
         if (!data || data === 'NoRecord') {
@@ -2087,7 +2087,7 @@ $('#txSupplierSearch').on('input', function (evt) {
         dataType: 'JSON',
         contentType: 'application/json; charset=utf-8',
         data: {
-            search: search, storeCode: $.trim($('#txtStoreCode').val())
+            search: search
         },
         url: '/Purchase/SupplierSearch',
         success: function (data) {
@@ -2389,7 +2389,6 @@ function BindSupplierList() {
     $.ajax({
         type: 'GET',
         url: '/Purchase/GetSupplierList',
-        data: { storeCode: $.trim($('#txtStoreCode').val()) },
         success: function (data) {
             let tbody = $('#SupplierTable tbody');
             tbody.empty();

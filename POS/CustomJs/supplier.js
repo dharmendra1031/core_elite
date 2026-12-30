@@ -98,8 +98,6 @@ function UpDownArrow() {
 
             if (e.keyCode == 13) {
                 var row = rows[selectedRow];
-                isEditMode = true;
-                $("#IsEditMode").val("true");
 
                 $("#SUPP_CODE").val(row.children[1].innerHTML.trim());
                 $('#SUPP_NAME').val(row.children[2].innerHTML.trim());
@@ -128,19 +126,17 @@ $('#btnDelete').click(function () {
                 selected.push(row.cells[1].innerHTML);
             });
 
-            $.post('/Supplier/Delete', { deleteSupp: selected, __RequestVerificationToken: $('input[name="__RequestVerificationToken"]').val() }, function (result) {
+            $.post('/Supplier/Delete', { deleteSupp: selected }, function (result) {
                 $("#refresh").html(result);
                 BindSuppCode();
                 rowdoubleclick();
                 Rowclick();
                 UpDownArrow();
 
-                var error = $("#msgBox").data("error");
-                var msg = error || $("#msgBox").data("success");
-                if (!msg) return;
+                var msg = $("#Message").data("value");
                 swal({
                     title: msg,
-                    icon: error ? "warning" : "success",
+                    icon: iconType,
                     button: "OK",
                     timer: 2000
                 });
@@ -206,7 +202,6 @@ $('#Submit').click(function () {
         SUPP_NAME: name,
         SUPP_NAME_ENG: nameEng,
         Phone: phone,
-        __RequestVerificationToken: $('input[name="__RequestVerificationToken"]').val(),
         IsEditMode: $("#IsEditMode").val() // ADD THIS
     };
 

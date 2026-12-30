@@ -38,33 +38,11 @@ function purchaseReturnAlert(message, fieldSelector) {
     });
 }
 
-function supplierStockReturnSelected() {
-    return $('#supplierStockReturn').prop('checked');
-}
-
-function setSupplierStockReturnMode(enabled) {
-    $('#supplierStockReturn').prop('checked', enabled);
-    $('#supplierStockReturnHint').prop('hidden', !enabled);
-    $('#BtnPurTrans').prop('disabled', enabled);
-}
-
-function purchaseReturnSourceNumber() {
-    return supplierStockReturnSelected() ? -1 : Number($('#hdnSourcePurchaseTransNo').val() || 0);
-}
-
-$(document).on('change', '#supplierStockReturn', function () {
-    setSupplierStockReturnMode(this.checked);
-    $('#txtInvNo,#hdnSourcePurchaseTransNo').val('');
-    clearPurchaseGridForStoreChange();
-});
-
 function setPurchaseReturnScreenMode(mode) {
     mode = String(mode || 'New');
     $('#hdnTrantype').val(mode);
 
     let normalized = mode.toLowerCase();
-    if (normalized === 'new') setSupplierStockReturnMode(false);
-    $('#supplierStockReturn').prop('disabled', normalized !== 'new');
     if (normalized === 'view') {
         $('#btnSave').prop('disabled', true);
         $('#btnEdit').prop('disabled', false);
@@ -359,10 +337,6 @@ $(document).on('keydown', '#txtInvNo', function (e) {
             purchaseReturnAlert($('#hdnLanguage').val() === 'arb' ? 'الرجاء اختيار المورد' : 'Please select Supplier.', '#txtSuppCode');
             return;
         }
-        if (supplierStockReturnSelected()) {
-            purchaseReturnFocus('#txtInvDate');
-            return;
-        }
         if (!$.trim($('#txtInvNo').val())) {
             purchaseReturnAlert($('#hdnLanguage').val() === 'arb' ? 'رقم فاتورة أو معاملة الشراء مطلوب' : 'Purchase Invoice/Transaction No. is required.', '#txtInvNo');
             return;
@@ -493,9 +467,7 @@ $(document).on('input focusout', 'input[name="txtRetQty"]', function () {
         return;
     }
     if (returnQty > availableQty) {
-        showReturnQtyError($row, supplierStockReturnSelected()
-            ? purchaseReturnText('Return quantity exceeds eligible supplier purchases and opening stock.', 'تتجاوز كمية الإرجاع مشتريات المورد والمخزون الافتتاحي المؤهل.')
-            : purchaseReturnText('Return Qty cannot be greater than available Purchase Qty.', 'لا يمكن أن تتجاوز كمية الإرجاع كمية الشراء المتاحة'));
+        showReturnQtyError($row, language === 'arb' ? 'لا يمكن أن تتجاوز كمية الإرجاع كمية الشراء المتاحة' : 'Return Qty cannot be greater than available Purchase Qty.');
         return;
     }
     if (returnQty > stockQty) {
@@ -805,7 +777,7 @@ function fetchItem(ele) {
 
         return;
     }
-    if (!supplierStockReturnSelected() && (!invoiceNo || invoiceNo.trim() === '')) {
+    if (!invoiceNo || invoiceNo.trim() === '') {
 
         $row.find('input[name="txtItemCode"]').val('');
         swal({
@@ -834,7 +806,7 @@ function fetchItem(ele) {
             code: code,
             suppcode: suppcode,
             invoiceNo: invoiceNo,
-            sourceTransNo: purchaseReturnSourceNumber(),
+            sourceTransNo: Number($('#hdnSourcePurchaseTransNo').val() || 0),
             storeCode: getSelectedStoreCode()
         },
         success: function (res) {
@@ -1068,7 +1040,7 @@ function savePurchase() {
         $("#txtInvDate").focus();
         return; // Stop further execution
     }
-    if (!supplierStockReturnSelected() && !txtInvNo) {
+    if (!txtInvNo) {
         msg = (language === "en") ? 'Invoice No is required!' : 'رقم الفاتورة مطلوب!';
         swal({
 
@@ -1095,7 +1067,7 @@ function savePurchase() {
         Phone: $("#txtMobileNo").val(),
         InvType: $("#ddnInvoiceType").val(),
         Ds_InvoiceNo: $("#txtInvNo").val(),
-        SourcePurchaseTransNo: purchaseReturnSourceNumber(),
+        SourcePurchaseTransNo: Number($('#hdnSourcePurchaseTransNo').val() || 0),
         Ds_Date: $("#txtInvDate").val(),
         Ds_TransNo: $("#txtTransNo").val(),
         Tran_Date: $("#txtTransactionDate").val(),
@@ -1162,7 +1134,6 @@ function savePurchase() {
                 $("#txtTransNo").val(result.tranNo);
                 purchaseReturnLoadedExisting = true;
                 setPurchaseReturnScreenMode('View');
-                if (supplierStockReturnSelected()) searchInvoiceno();
                 swal({
                     title: result.message,
                     icon: "success",
@@ -1230,7 +1201,7 @@ function searchSupplier(moveNext) {
     $.ajax({
         type: 'GET',
         url: '/PurchaseReturn/GetSuppCode',
-        data: { SuppCode, storeCode: $.trim($('#txtStoreCode').val()) },
+        data: { SuppCode },
         cache: false,
         success: function (data) {
             if (data == 'NoRecord') {
@@ -1347,7 +1318,6 @@ function bindInvoiceItems(data) {
     }
 
     let header = data[0];
-    setSupplierStockReturnMode(Number(header.SourcePurchaseTransNo) === -1);
     $("#txtInvNo").val(header.Ds_InvoiceNo);
     $('#hdnSourcePurchaseTransNo').val(header.SourcePurchaseTransNo || '');
     $('#txtInvDate').val(header.Ds_Date || today());
@@ -1449,7 +1419,6 @@ function BindSupplierList() {
     $.ajax({
         type: 'GET',
         url: '/PurchaseReturn/GetSupplierList',
-        data: { storeCode: $.trim($('#txtStoreCode').val()) },
         cache: false
     }).done(function (data) {
         let tbody = $('#SupplierTable tbody').empty();
@@ -1550,7 +1519,7 @@ function ItemSearchClick(btn) {
 
         return;
     }
-    if (!supplierStockReturnSelected() && (!invoiceNo || invoiceNo.trim() === '')) {
+    if (!invoiceNo || invoiceNo.trim() === '') {
 
         swal({
             title: 'Enter Invoice',
@@ -1576,7 +1545,7 @@ function ItemSearchClick(btn) {
         data: {
             suppcode: suppcode,
             invoiceNo: invoiceNo,
-            sourceTransNo: purchaseReturnSourceNumber(),
+            sourceTransNo: Number($('#hdnSourcePurchaseTransNo').val() || 0),
             storeCode: getSelectedStoreCode()
 
         },
@@ -1648,7 +1617,7 @@ function loadItems(page) {
         data: {
             suppcode: suppcode,
             invoiceNo: $('#txtInvNo').val(),
-            sourceTransNo: purchaseReturnSourceNumber(),
+            sourceTransNo: Number($('#hdnSourcePurchaseTransNo').val() || 0),
             storeCode: getSelectedStoreCode(),
             pageNumber: page,
             pageSize: pageSize
@@ -1760,7 +1729,7 @@ $('#txSupplierSearch').on('input', function (evt) {
         dataType: 'JSON',
         contentType: 'application/json; charset=utf-8',
         data: {
-            search: search, storeCode: $.trim($('#txtStoreCode').val())
+            search: search
         },
         url: '/PurchaseReturn/SupplierSearch',
         success: function (data) {
@@ -1812,7 +1781,7 @@ $('#txItemSearch').on('input', function (evt) {
             suppcode: suppcode,
             search: search,
             invoiceNo: invoiceNo,
-            sourceTransNo: purchaseReturnSourceNumber(),
+            sourceTransNo: Number($('#hdnSourcePurchaseTransNo').val() || 0),
             storeCode: getSelectedStoreCode()
         },
         url: '/PurchaseReturn/ItemBarcodeSearch',
@@ -2127,7 +2096,6 @@ $('#txtInvNo').on('change', function () {
 });
 
 function SearchInvoiceNo() {
-    if (supplierStockReturnSelected()) return;
     if (!ensureStoreSelected(true)) return;
     var invoiceNo = $('#txtInvNo').val().trim();
     var suppcode = $('#txtSuppCode').val().trim();
@@ -2143,7 +2111,7 @@ function SearchInvoiceNo() {
         data: {
             supplierCode: suppcode,
             invoiceNo: invoiceNo,
-            sourceTransNo: purchaseReturnSourceNumber(),
+            sourceTransNo: Number($('#hdnSourcePurchaseTransNo').val() || 0),
             storeCode: getSelectedStoreCode()
         },
         success: function (data) {

@@ -30,6 +30,8 @@
     }
 </style>
 
+<script src="~/Scripts/jquery-3.7.1.min.js"></script>
+<script src="~/CustomJs/sweetalert.min.js"></script>
 
 @using (Html.BeginForm())
 {
@@ -156,8 +158,6 @@
     </div>
 }
 
-@section scripts {
-<script src="~/CustomJs/sweetalert.min.js"></script>
 <script>
     var isEditMode = false;
     $(document).ready(function () {
@@ -589,4 +589,3 @@
         });
     });
 </script>
-}

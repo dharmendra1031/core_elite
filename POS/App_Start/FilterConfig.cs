@@ -9,8 +9,7 @@ namespace POS
         public static void RegisterGlobalFilters(GlobalFilterCollection filters)
         {
             filters.Add(new HandleErrorAttribute());
-            filters.Add(new POS.Services.ActiveUserSessionFilter { Order = 0 });
-            filters.Add(new POS.Services.ModuleAccessFilter(), 1);
+            filters.Add(new POS.Services.ModuleAccessFilter());
            // filters.Add(new LicenseFilter()); // ✅ ADD THIS
         }
     }

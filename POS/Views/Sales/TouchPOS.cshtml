@@ -20,45 +20,15 @@
     var userName = Convert.ToString(ViewBag.UserName ?? "");
     var now = DateTime.Now;
     var itemGroups = (IEnumerable<SelectListItem>)ViewBag.ItemGroups ?? Enumerable.Empty<SelectListItem>();
-    var noImageUrl = Url.Content("~/Images/touch-pos-grocery.png");
+    var noImageUrl = Url.Content("~/Content/noimage.png");
 }
 
 <link href="@(Url.Content("~/Content/Pos.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/Pos.css")).Ticks)" rel="stylesheet" />
 <style>
-    #productGrid{scroll-behavior:auto}
     .payment-box.link-payments{grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:6px}
-    .payment-box.link-payments.has-credit{grid-template-columns:repeat(5,minmax(0,1fr))!important}
-    .payment-box.link-payments.has-credit .payment-btn{gap:2px!important;padding:0 2px!important;font-size:clamp(10px,1.1vw,14px)!important;white-space:normal;min-width:0}
-    .payment-box.link-payments.has-credit .payment-btn .pay-icon{font-size:clamp(9px,1vw,13px)!important;white-space:nowrap}
-    .payment-box.link-payments.has-credit .payment-btn .select-dot{flex:0 0 auto;width:12px;height:12px;margin-inline-start:1px!important;margin-left:0!important}
-    .payment-box.link-payments.has-credit .payment-btn.split .pay-icon{white-space:normal}
-    .payment-box.link-payments.has-credit{container-type:inline-size}
-    @@container (max-width: 430px){
-        .payment-box.link-payments.has-credit .payment-btn .pay-icon{display:none}
-        .payment-box.link-payments.has-credit .payment-btn{font-size:11px!important;overflow-wrap:anywhere}
-        .payment-box.link-payments.has-credit .payment-btn .select-dot{width:10px;height:10px}
-    }
     .payment-box.link-payments .pay-now-btn{grid-column:1 / -1!important;width:100%}
     .link-payments .payment-btn,.link-payments .pay-now-btn{font-size:14px;padding:6px 4px;min-width:0}
     .link-payments .payment-btn.link{background:#2563eb}
-    .link-payments .payment-btn.credit{background:#b45309}
-    #creditTerms:empty,#creditStatus:empty{display:none}
-    #creditStatus:not(.alert){display:flex;flex-wrap:wrap;gap:4px;align-items:center}
-    #creditTerms:not(:empty){display:block;margin-bottom:4px}
-    .credit-stat{display:inline-flex;align-items:center;gap:4px;padding:4px 7px;border-radius:5px;font-size:12px;line-height:1.25;font-weight:600;max-width:100%;overflow-wrap:anywhere}
-    .credit-stat strong{font-weight:800;font-variant-numeric:tabular-nums}
-    .credit-stat.terms{background:#ede9fe;color:#5b21b6}
-    .credit-stat.limit{background:#dbeafe;color:#1e40af}
-    .credit-stat.exposure{background:#fef3c7;color:#92400e}
-    .credit-stat.available{background:#dcfce7;color:#166534}
-    .credit-stat.overdue{background:#fee2e2;color:#991b1b}
-    .credit-stat.info{background:#e0f2fe;color:#075985}
-    .credit-stat.warning{background:#ffedd5;color:#9a3412}
-    .customer-due { margin-top: .4rem; text-align: end; color: #21596b; font-size: .85rem; }
-    .customer-due strong { font-variant-numeric: tabular-nums; margin-inline-start: .25rem; }
-    #posCustomerSuggestions { position: fixed; z-index: 1030; max-height: 15rem; overflow: auto; }
-    #posCustomerSuggestions[hidden] { display: none; }
-    #posCustomerSuggestions button { white-space: normal; text-align: start; }
 </style>
 
 @*<input type="hidden" id="hdnLanguage" value="@(isArabic ? "arb" : "en")" />*@
@@ -94,9 +64,6 @@
 
             <button type="button" class="view-toggle active" data-view="grid" title="@T("Grid View", "عرض شبكي")">▦</button>
             <button type="button" class="view-toggle" data-view="list" title="@T("List View", "عرض قائمة")">☰</button>
-            <button type="button" id="openCurrentStock" class="btn btn-outline-info font-weight-bold"
-                    aria-haspopup="dialog" aria-controls="currentStockModal"
-                    title="@T("Check Current Stock", "التحقق من المخزون الحالي")">@T("Check Stock", "عرض المخزون")</button>
         </div>
 
         <div class="product-group-strip" role="group" aria-label="@T("Item groups", "مجموعات الأصناف")">
@@ -122,8 +89,8 @@
                     decimal price = p.Product_SalePrice;
                     var priceJs = price.ToString(CultureInfo.InvariantCulture);
                     var displayCode = !String.IsNullOrWhiteSpace(barcode) ? barcode : itemId;
-                    var img = p.HasItemImage
-                        ? Url.Action("Index", "TouchProductImage", new { id = p.ImageItemId })
+                    var img = (p.ItemImage != null && p.ItemImage.Length > 0)
+                        ? "data:image/jpeg;base64," + Convert.ToBase64String(p.ItemImage)
                         : noImageUrl;
 
                     <div class="product-item product-search-item"
@@ -141,7 +108,7 @@
                              data-name="@HttpUtility.HtmlAttributeEncode(itemName)"
                              data-price="@priceJs">
                             <div class="product-img-box">
-                                <img src="@img" alt="@itemName" loading="lazy" decoding="async" data-fallback="@noImageUrl" onerror="if(this.getAttribute('src')!==this.getAttribute('data-fallback')){this.src=this.getAttribute('data-fallback');}else{this.onerror=null;this.style.display='none';this.parentNode.classList.add('no-img');}" />
+                                <img src="@img" alt="@itemName" onerror="this.onerror=null;this.style.display='none';this.parentNode.classList.add('no-img');" />
                             </div>
                             <div class="product-name">@itemName</div>
                             <div class="product-code">@displayCode</div>
@@ -151,8 +118,6 @@
                 }
             }
             <div id="productFilterEmpty" class="empty-products" role="status" style="@(Model != null && Model.Any() ? "display:none" : "")">@T("No items found.", "لا توجد أصناف")</div>
-            <div id="productGridStatus" role="status" aria-live="polite" style="display:none;grid-column:1 / -1;text-align:center;padding:8px"></div>
-            <button type="button" class="btn btn-sm btn-default" id="productGridRetry" style="display:none;grid-column:1 / -1;justify-self:center;align-self:center">@T("Retry", "إعادة المحاولة")</button>
         </div>
     </div>
 
@@ -164,8 +129,6 @@
         </div>
 
         <div class="customer-box">
-            <div id="posCustomerSuggestions" class="list-group shadow" role="listbox" hidden></div>
-            <input type="hidden" id="posCreditCustomerId" value="" />
             <div class="customer-ui-row">
                 <div class="customer-field customer-type-field">
                     <label>@T("Customer Type", "نوع العميل")</label>
@@ -182,7 +145,7 @@
                     <label>@T("Customer No", "رقم العميل")</label>
                     <div class="customer-input-pill customer-optional-pill disabled-pill">
                         <span class="pill-icon">#</span>
-                        <input id="customerNo" class="customer-input" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="posCustomerSuggestions" aria-expanded="false" placeholder="@T("Code / Mobile", "الكود / الجوال")" disabled />
+                        <input id="customerNo" class="customer-input" placeholder="@T("Code / Mobile", "الكود / الجوال")" disabled />
                     </div>
                 </div>
 
@@ -190,7 +153,7 @@
                     <label>@T("Customer Name", "اسم العميل")</label>
                     <div class="customer-input-pill customer-optional-pill disabled-pill">
                         <span class="pill-icon">👤</span>
-                        <input id="customerName" class="customer-input" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="posCustomerSuggestions" aria-expanded="false" placeholder="@T("Customer Name", "اسم العميل")" disabled />
+                        <input id="customerName" class="customer-input" placeholder="@T("Customer Name", "اسم العميل")" disabled />
                     </div>
                 </div>
 
@@ -198,22 +161,15 @@
                     <label>@T("Mobile Number", "رقم الجوال")</label>
                     <div class="customer-input-pill customer-optional-pill disabled-pill">
                         <span class="pill-icon">📞</span>
-                        <input id="mobile" class="customer-input" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="posCustomerSuggestions" aria-expanded="false" placeholder="@T("Mobile No.", "رقم الجوال")" maxlength="15" disabled />
+                        <input id="mobile" class="customer-input" placeholder="@T("Mobile No.", "رقم الجوال")" maxlength="15" disabled />
                     </div>
                 </div>
-            </div>
-            <div id="posCustomerDue" class="customer-due" role="status" hidden>
-                @T("Customer Due", "المبلغ المستحق على العميل")
-                <strong id="posCustomerDueAmount"></strong>
-            </div>
-            <div id="creditCustomerPanel" style="display:none; padding-top:4px">
-                <small id="creditTerms"></small><div id="creditStatus" role="status" aria-live="polite" style="overflow-wrap:anywhere"></div>
             </div>
         </div>
 
         <div class="sale-items-header">
             <div>🛒 @T("Sale Items", "أصناف البيع") (<span id="saleItemCount">0</span>)</div>
-            <div class="invoice-no"><span class="touch-shift-label">@T("Shift No.", "رقم الوردية") <span id="shiftNoText">@shiftNo</span></span> &nbsp; | &nbsp; @T("Invoice No.", "رقم الفاتورة") <span id="invoiceNoText">@invoiceNo</span></div>
+            <div class="invoice-no">@T("Invoice No.", "رقم الفاتورة") <span id="invoiceNoText">@invoiceNo</span></div>
         </div>
 
         <div class="cart-table-wrap">
@@ -253,7 +209,7 @@
             <div class="total-payable"><span>@T("Total Payable", "المبلغ المستحق")</span><strong><span id="grandTotal">0.000</span> @currency</strong></div>
         </div>
 
-        <div class="payment-box link-payments @(ViewBag.CreditSalesEnabled == true ? "has-credit" : "")">
+        <div class="payment-box link-payments">
             <button type="button" class="payment-btn cash active" data-payment="1">
                 <span class="pay-icon">💵</span>
                 <span>@T("Cash", "نقدي")</span>
@@ -277,14 +233,6 @@
                 <span>LINK</span>
                 <span class="select-dot"></span>
             </button>
-            @if (ViewBag.CreditSalesEnabled == true)
-            {
-                <button type="button" class="payment-btn credit" data-payment="5">
-                    <span class="pay-icon" aria-hidden="true">🧾</span>
-                    <span>@T("Credit", "آجل")</span><span class="select-dot"></span>
-                </button>
-
-            }
             <button type="button" class="pay-now-btn">
                 <span class="pay-icon">🖨</span>
                 <span>@T("Pay Now", "ادفع الآن")</span>
@@ -578,17 +526,7 @@
 .pos-cart-table.has-item-discount .item-discount-cell { width:72px; padding-left:4px !important; padding-right:4px !important; }
 .cart-table-wrap { overflow-x:auto; }
 </style>
-<div class="modal fade" id="currentStockModal" tabindex="-1" role="dialog"
-     aria-labelledby="currentStockTitle" aria-hidden="true">
-    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable" role="document">
-        <div class="modal-content border-0 shadow-lg">
-            @Html.Partial("~/Views/CurrentStock/_StockForm.cshtml", new ViewDataDictionary { { "InDialog", true } })
-        </div>
-    </div>
-</div>
-
 @section scripts{
-    @Html.Partial("~/Views/CurrentStock/_StockScript.cshtml")
     <script>
     let selectedPaymentType = 1;
     let itemDiscountEnabled = @(ViewBag.PerItemDiscountInGrid == true ? "true" : "false");
@@ -655,10 +593,8 @@
     window.addEventListener('message', function (event) {
         var setupFrame = document.getElementById('PosManageFrame');
         if (event.origin === window.location.origin && setupFrame && event.source === setupFrame.contentWindow &&
-            event.data && (event.data.action === 'companySetupSaved' || event.data.action === 'shiftClosed')) refreshTouchInfo();
+            event.data && event.data.action === 'companySetupSaved') refreshTouchInfo();
     });
-
-    $('#PosManageModal').on('hidden.bs.modal', refreshTouchInfo);
 
     function refreshTouchInfo() {
         $.getJSON('@Url.Action("GetTouchInfo", "Sales")', function (res) {
@@ -670,7 +606,7 @@
             $('#lblStorecode').text(res.storeNo || '1');
             $('#lblposno').text(res.posNo || '1');
             $('#lblusername').text(res.userName || '');
-            $('#shift, #shiftNoText').text(res.shiftNo);
+            $('#shift').text(res.shiftNo || '1');
             $('#invNo').text(res.invoiceNo || '');
             $('#invoiceNoText').text(res.invoiceNo || '');
         });
@@ -803,11 +739,8 @@
             dataType: 'json',
             success: function (res) {
                 if (!item.fromSearch && search.val() === previousSearch) {
-                    // A card tap changes only the cart. Keep the current product grid and search.
-                    if (!item.fromProductTap && previousSearch) {
-                        search.val('');
-                        filterTouchProductCards('');
-                    }
+                    search.val('');
+                    filterTouchProductCards('');
                     if (item.fromProductTap === true && isTouchDevice()) {
                         search.blur();
                     } else {
@@ -847,12 +780,9 @@
         return '0';
     }
 
-    function bindCustomerNo(value, fromBlur) {
-        if (selectedPaymentType === 5) { lookupCreditCustomer(value, 'number'); return; }
+    function bindCustomerNo(value) {
         value = onlyDigits(value);
         if (!value) return;
-        const fields = $('#customerNo,#customerName,#mobile');
-        const initialValues = fields.map(function () { return this.value; }).get();
 
         $.ajax({
             url: '@Url.Action("BindCustomerNo", "Sales")',
@@ -860,18 +790,13 @@
             dataType: 'json',
             data: { custNo: value },
             success: function (data) {
-                if (selectedPaymentType === 5 || fields.get().some(function (field, index) {
-                    return field.value !== initialValues[index];
-                })) return;
                 if (data && data.found) {
                     $('#customerNo').val(data.Customerno || value);
                     $('#customerName').val(data.Customername || '');
                     $('#mobile').val(data.MobileNo || '');
                     $('#txtCustBalance').val(money(data.amt));
-                    showCustomerDue(data.CustomerId);
-                    if (!fromBlur) $('#searchInput').focus().select();
-                } else if (!fromBlur) {
-                    clearCustomerDue();
+                    $('#searchInput').focus().select();
+                } else {
                     $('#customerNo').val(value);
                     $('#customerName').val('');
                     $('#mobile').val(value.length >= 8 ? value : '');
@@ -880,7 +805,6 @@
                 }
             },
             error: function () {
-                if (selectedPaymentType === 5 || fromBlur) return;
                 $('#customerName').val('');
                 $('#mobile').val('');
                 $('#txtCustBalance').val('0.000');
@@ -1120,22 +1044,17 @@
         selectedPaymentType === 3;
 
     let isLink = selectedPaymentType === 4;
-    let isCredit = selectedPaymentType === 5;
 
-    if (!isCash && !isCard && !isSplit && !isLink && !isCredit) {
+    if (!isCash && !isCard && !isSplit && !isLink) {
         alert('Invalid payment type.');
         return;
     }
 
     if (fullDiscountSale) {
-        if(selectedPaymentType===5 && !hasPosCreditCustomer()) {
-            alert(@Html.Raw(System.Web.Helpers.Json.Encode(T("Select a registered customer or choose Cash for a fully discounted invoice.", "اختر عميلاً مسجلاً أو اختر النقد للفاتورة المخصومة بالكامل.")))); return;
-        }
         isCash = true;
         isCard = false;
         isSplit = false;
         isLink = false;
-        isCredit = false;
         cashReceived = 0;
         cardAmount = 0;
         changeAmount = 0;
@@ -1169,10 +1088,6 @@
             cashReceived - total;
     }
 
-    if (isCredit) {
-        if (!hasPosCreditCustomer()) { alert(@Html.Raw(System.Web.Helpers.Json.Encode(T("Select a customer or enter a name and mobile number.", "اختر عميلاً آجلاً مسجلاً.")))); return; }
-        cashReceived = 0; cardAmount = 0; changeAmount = 0;
-    }
     if (isLink) {
         cashReceived = 0;
         cardAmount = 0;
@@ -1267,7 +1182,7 @@
         getCustomerNoForSave();
 
     let payMode =
-        isCredit ? "CREDIT" : isSplit
+        isSplit
             ? 'SPLIT'
             : isCard
                 ? 'KNET'
@@ -1280,7 +1195,6 @@
 
     let formdata = {
         PaymentTypeId: fullDiscountSale ? 1 : selectedPaymentType,
-        PosCreditCustomerId: isCredit ? Number($("#posCreditCustomerId").val()) : 0,
 
         CustomerId: custCode,
 
@@ -1399,7 +1313,6 @@
         data:
             JSON.stringify(formdata),
 
-        headers: isCredit ? {'X-Credit-AntiForgery': $('#itemDiscountToken input').val()} : {},
         contentType:
             'application/json; charset=utf-8',
 
@@ -1463,10 +1376,7 @@
             invoiceDiscountMode = 'A';
             $('#deliveryCharges').val('0.000');
 
-            selectedPaymentType = 1;
-            resetCreditCustomer(true);
             $('#customerType')
-                .prop('disabled',false)
                 .val('walkin')
                 .trigger('change');
 
@@ -1482,7 +1392,6 @@
             */
             selectedPaymentType = 1;
             selectedPaymentText = 'Cash';
-            $('#creditCustomerPanel').hide(); resetCreditCustomer(false);
 
             $('.payment-btn')
                 .removeClass('active');
@@ -1538,112 +1447,41 @@
 
 
     let selectedItemGroup = '';
-    let gridPage = 1;
-    let gridPages = @Math.Max(1, (int)Math.Ceiling(Convert.ToInt32(ViewBag.GridTotal ?? 0) / 48.0));
-    let gridRequest = null, gridTimer = null, gridVersion = 0;
-    let gridBusy = false, gridError = false;
-    let gridSearch = '';
-    let exactVersion = 0;
-    const gridFallback = '@HttpUtility.JavaScriptStringEncode(noImageUrl)';
-    const gridCurrency = '@HttpUtility.JavaScriptStringEncode(currency)';
-    const gridLoading = '@HttpUtility.JavaScriptStringEncode(T("Loading...", "جاري التحميل..."))';
-    const gridEmpty = '@HttpUtility.JavaScriptStringEncode(T("No items found.", "لا توجد أصناف"))';
-    const gridFailed = '@HttpUtility.JavaScriptStringEncode(T("Unable to load items.", "تعذر تحميل الأصناف"))';
-
-    function renderGridCard(item) {
-        const outer = $('<div>').addClass('product-item product-search-item');
-        const card = $('<div>').addClass('product-card').attr({
-            'data-barcode': item.barcode, 'data-id': item.productNo,
-            'data-name': item.name, 'data-price': item.price
-        });
-        const imageBox = $('<div>').addClass('product-img-box');
-        const image = $('<img>').attr({alt: item.name, loading: 'lazy', decoding: 'async'});
-        image.on('error', function () {
-            if (this.getAttribute('src') !== gridFallback) this.src = gridFallback;
-            else { $(this).off('error').hide(); imageBox.addClass('no-img'); }
-        });
-        image.attr('src', item.image || gridFallback);
-        imageBox.append(image);
-        card.append(imageBox, $('<div>').addClass('product-name').text(item.name),
-            $('<div>').addClass('product-code').text(item.barcode || item.productNo),
-            $('<div>').addClass('product-price').text(item.price + ' ' + gridCurrency));
-        return outer.append(card);
-    }
-
-    function checkProductGridScroll() {
-        const grid = document.getElementById('productGrid');
-        if (!grid || !grid.clientHeight || gridBusy || gridError || gridPage >= gridPages) return;
-        if (grid.scrollHeight - grid.scrollTop - grid.clientHeight <= 180) {
-            loadProductGridPage(gridPage + 1, 0);
-        }
-    }
-
-    function loadProductGridPage(page, delay) {
-        if (gridBusy) return;
-        const version = gridVersion;
-        const searchValue = gridSearch;
-        const group = selectedItemGroup;
-        gridBusy = true;
-        gridError = false;
-        $('#productGridRetry').hide();
-        $('#productGridStatus').text(gridLoading).show();
-        gridTimer = setTimeout(function () {
-            gridTimer = null;
-            gridRequest = $.ajax({
-                url: '@Url.Action("ProductGrid", "Sales")', type: 'GET', dataType: 'json', cache: false,
-                data: { search: searchValue, page: page, group: group },
-                success: function (res) {
-                    if (version !== gridVersion) return;
-                    gridPages = Math.max(1, res.totalPages);
-                    const fragment = document.createDocumentFragment();
-                    res.items.forEach(function (item) { fragment.appendChild(renderGridCard(item)[0]); });
-                    $('#productFilterEmpty').before(fragment).text(gridEmpty)
-                        .toggle($('#productGrid .product-search-item').length === 0);
-                    gridPage = page;
-                    if (!res.items.length) gridPages = page;
-                    $('#productGridStatus').hide();
-                },
-                error: function (xhr, status) {
-                    if (version !== gridVersion || status === 'abort') return;
-                    gridError = true;
-                    $('#productGridStatus').text(gridFailed).show();
-                    $('#productGridRetry').show();
-                },
-                complete: function () {
-                    if (version !== gridVersion) return;
-                    gridRequest = null;
-                    gridBusy = false;
-                    // Fill the panel if the first batch does not reach its bottom.
-                    requestAnimationFrame(checkProductGridScroll);
-                }
-            });
-        }, delay || 0);
-    }
 
     function filterTouchProductCards(searchValue) {
-        ++gridVersion;
-        clearTimeout(gridTimer);
-        gridTimer = null;
-        if (gridRequest) gridRequest.abort();
-        gridRequest = null;
-        gridBusy = false;
-        gridError = false;
-        gridSearch = searchValue || '';
-        gridPage = 0;
-        gridPages = 1;
-        $('#productGrid .product-search-item').remove();
-        $('#productFilterEmpty').hide();
-        const grid = document.getElementById('productGrid');
-        grid.scrollTop = 0;
-        loadProductGridPage(1, 250);
-    }
+    let searchText = normalizeText(searchValue);
+    let visibleCount = 0;
 
-    $('#productGrid').on('scroll', checkProductGridScroll);
-    $(window).on('resize', checkProductGridScroll);
-    $(document).on('click', '#productGridRetry', function () {
-        if (gridError && !gridBusy) loadProductGridPage(gridPage + 1, 0);
+    $('.product-search-item').each(function () {
+        let $product = $(this);
+
+        let productNo = normalizeText($product.attr('data-id'));
+        let nameEnglish = normalizeText($product.attr('data-name-en'));
+        let nameArabic = normalizeText($product.attr('data-name-ar'));
+        let displayName = normalizeText($product.attr('data-display-name'));
+        let barcode = normalizeText($product.attr('data-barcode'));
+        let displayCode = normalizeText($product.attr('data-code'));
+
+        let productSearchText =
+            productNo + ' ' +
+            nameEnglish + ' ' +
+            nameArabic + ' ' +
+            displayName + ' ' +
+            barcode + ' ' +
+            displayCode;
+
+        let matched = (selectedItemGroup === '' || $product.attr('data-group') === selectedItemGroup) &&
+            (searchText === '' || productSearchText.indexOf(searchText) !== -1);
+
+        $product.toggle(matched);
+
+        if (matched) {
+            visibleCount++;
+        }
     });
-    $(function () { requestAnimationFrame(checkProductGridScroll); });
+
+    $('#productFilterEmpty').toggle(visibleCount === 0);
+}
 
 $(document).on('click', '.product-group-btn', function (event) {
     selectedItemGroup = $(this).attr('data-group');
@@ -1657,7 +1495,6 @@ $(document).on('click', '.product-group-btn', function (event) {
 
 // Har word type karte hi cards filter honge.
 $(document).on('input', '#searchInput', function () {
-    ++exactVersion;
     filterTouchProductCards($(this).val());
 });
 
@@ -1668,7 +1505,7 @@ $(document).on('input', '#searchInput', function () {
             if (isTouchDevice) {
                 $('#searchInput').blur();
             }
-            purchaseBarcode($(this).attr('data-barcode'),
+            purchaseBarcode($(this).data('barcode'),
              true
             );
            
@@ -1679,7 +1516,6 @@ $(document).on('input', '#searchInput', function () {
         const code = String(search.val() || '').trim();
         if (!code || isSavingPayment) return;
 
-        ++exactVersion;
         search.val('');
         filterTouchProductCards('');
         purchaseBarcode(code, false, true);
@@ -1694,23 +1530,27 @@ $(document).on('input', '#searchInput', function () {
 
 
         $(document).on('change', '#searchInput', function () {
-            const code = String($(this).val() || '').trim();
-            if (!code || isSavingPayment) return;
-            const version = ++exactVersion;
-            $.ajax({
-                url: '@Url.Action("ExactProductCode", "Sales")', type: 'GET', dataType: 'json', cache: false,
-                data: { code: code },
-                success: function (res) {
-                    if (version === exactVersion && res.exists &&
-                        String($('#searchInput').val() || '').trim() === code && !isSavingPayment)
-                        processSearchBarcode();
-                },
-                error: function () {
-                    // Enter remains available for direct server-side barcode lookup.
-                    if (version === exactVersion && String($('#searchInput').val() || '').trim() === code)
-                        console.warn('Exact product lookup failed; use Enter to scan.');
+            let enteredValue = normalizeText($(this).val());
+
+            if (!enteredValue) {
+                return;
+            }
+
+            let exactBarcodeOrCode = false;
+
+            $('.product-search-item').each(function () {
+                let barcode = normalizeText($(this).attr('data-barcode'));
+                let productNo = normalizeText($(this).attr('data-id'));
+
+                if (barcode === enteredValue || productNo === enteredValue) {
+                    exactBarcodeOrCode = true;
+                    return false;
                 }
             });
+
+            if (exactBarcodeOrCode) {
+                processSearchBarcode();
+            }
         });
 
     //$(document).on('change', '#searchInput', function () {
@@ -1809,167 +1649,11 @@ $(document).on('input', '#searchInput', function () {
 
 
 
-    const customerLookupUnavailable = @Html.Raw(System.Web.Helpers.Json.Encode(T("Customer lookup unavailable. Try again.", "تعذر البحث عن العملاء.")));
-    let creditLookupSequence=0;
-    let customerMatches = [];
-    let suggestionField = null;
-    let suggestionIndex = -1;
-    let applyingCustomerSuggestion = false;
-
-    function closeCustomerSuggestions() {
-        if (suggestionField) {
-            $(suggestionField).attr('aria-expanded', 'false').removeAttr('aria-activedescendant');
-        }
-        suggestionField = null;
-        suggestionIndex = -1;
-        customerMatches = [];
-        $('#posCustomerSuggestions').prop('hidden', true).empty();
-    }
-
-    let customerDueRequest;
-    function clearCustomerDue() {
-        if (customerDueRequest) customerDueRequest.abort();
-        customerDueRequest = null;
-        $('#posCustomerDue').prop('hidden', true);
-        $('#posCustomerDueAmount').empty();
-    }
-
-    function showCustomerDue(customerId) {
-        clearCustomerDue();
-        if (!customerId) return;
-        customerDueRequest = $.getJSON('@Url.Action("CustomerDue", "Sales")', { customerId: customerId })
-            .done(function (data) {
-                if (!data || !data.available) return;
-                $('#posCustomerDueAmount').text(money(data.amount) + ' ' + gridCurrency);
-                $('#posCustomerDue').prop('hidden', false);
-            });
-    }
-
-    function chooseCustomerSuggestion(customer) {
-        if (!customer) return;
-        applyingCustomerSuggestion = true;
-        if (selectedPaymentType === 5) {
-            applyCreditCustomer(customer);
-        } else {
-            resetCreditCustomer(false);
-            $('#customerNo').val(customer.CustomerNo);
-            $('#customerName').val(customer.NameEn || '');
-            $('#mobile').val(customer.MobileNo || '');
-            $('#txtCustBalance').val(money(customer.Balance));
-            showCustomerDue(customer.Id);
-        }
-        $('#searchInput').focus().select();
-        applyingCustomerSuggestion = false;
-    }
-
-    function showCustomerSuggestions(field, rows, message) {
-        closeCustomerSuggestions();
-        suggestionField = field;
-        customerMatches = rows;
-        const anchor = $(field).closest('.customer-input-pill')[0].getBoundingClientRect();
-        const viewport = document.documentElement.clientWidth;
-        const width = Math.min(Math.max(anchor.width, 250), viewport - 16);
-        const left = Math.max(8, Math.min(anchor.left, viewport - width - 8));
-        const list = $('#posCustomerSuggestions').appendTo(document.body)
-            .css({ top: anchor.bottom + 4, left: left, width: width });
-        if (message) $('<div>', { class: 'list-group-item', role: 'status' }).text(message).appendTo(list);
-        rows.forEach(function (customer, index) {
-            $('<button>', { type: 'button', id: 'posCustomerOption' + index, role: 'option',
-                tabindex: -1, 'aria-selected': 'false', 'data-index': index, class: 'list-group-item list-group-item-action' })
-                .text(customer.CustomerNo + ' ? ' + (customer.NameEn || '') + ' ? ' + (customer.MobileNo || ''))
-                .appendTo(list);
-        });
-        list.prop('hidden', false);
-        $(field).attr('aria-expanded', 'true');
-    }
-
-    $(document).on('pointerdown mousedown', '#posCustomerSuggestions button', function (event) {
-        event.preventDefault();
-    }).on('click', '#posCustomerSuggestions button', function () {
-        chooseCustomerSuggestion(customerMatches[Number(this.dataset.index)]);
-    });
-    let selectedCreditCustomer=null;
-    let creditLookupTimer=null;
-    let creditAlertTimer=null;
-
-    function resetCreditCustomer(clearFields) {
-        creditLookupSequence++;
-        clearTimeout(creditLookupTimer); creditLookupTimer=null;
-        closeCustomerSuggestions(); selectedCreditCustomer=null;
-        $('#posCreditCustomerId').val('');
-        clearTimeout(creditAlertTimer); creditAlertTimer=null;
-        $('#creditTerms').text('');
-        $('#creditStatus').removeClass('alert alert-danger py-2 mb-0 mt-2').text('');
-        if(clearFields) { clearCustomerDue(); $('#customerNo,#customerName,#mobile').val(''); $('#txtCustBalance').val('0.000'); }
-    }
-
-    function applyCreditCustomer(r) {
-        if(selectedPaymentType!==5 || !r) return;
-        resetCreditCustomer(false);
-        selectedCreditCustomer=r;
-        $('#customerNo').val(String(r.CustomerNo));
-        $('#customerName').val(r.NameEn || r.NameAr || '');
-        $('#mobile').val(r.MobileNo || '');
-        $('#txtCustBalance').val('0.000');
-        $('#posCreditCustomerId').val(String(r.Id)).attr('data-days',r.PaymentDays).trigger('change');
-        showCustomerDue(r.Id);
-    }
-
-    function lookupCreditCustomer(value, field, focusAfterSelect, input) {
-        if (selectedPaymentType !== 5 && $('#customerType').val() !== 'customer') return;
-        clearTimeout(creditLookupTimer); creditLookupTimer=null;
-        var q=String(value||'').trim();
-        if(selectedCreditCustomer && (field==='name' ? q===String(selectedCreditCustomer.NameEn||selectedCreditCustomer.NameAr||'') : field==='mobile' ? q===String(selectedCreditCustomer.MobileNo||'') : q===String(selectedCreditCustomer.CustomerNo))) { if(focusAfterSelect) $('#searchInput').focus().select(); return; }
-        resetCreditCustomer(false);
-        if(!q) return;
-        var sequence=creditLookupSequence;
-        if (selectedPaymentType === 5) $('#creditStatus').text(@Html.Raw(System.Web.Helpers.Json.Encode(T("Searching customers...", "جارٍ البحث عن العملاء..."))));
-        $.getJSON('@Url.Action("SearchCreditCustomers", "Sales")',{q:q,field:field}).done(function(res){
-            if (sequence !== creditLookupSequence || (input && document.activeElement !== input)) return;
-            if (!res || !res.success || !Array.isArray(res.rows)) {
-                if (input) showCustomerSuggestions(input, [], customerLookupUnavailable);
-                return;
-            }
-            const noMatch = @Html.Raw(System.Web.Helpers.Json.Encode(T("No matching customers.", "لا يوجد عملاء مطابقون.")));
-            if (selectedPaymentType !== 5) {
-                if (input) showCustomerSuggestions(input, res.rows, res.rows.length ? '' : noMatch);
-                return;
-            }
-            if (!res.rows.length) {
-                if (input) showCustomerSuggestions(input, [], noMatch);
-                $('#creditStatus').text(@Html.Raw(System.Web.Helpers.Json.Encode(T("Enter the name and mobile to create a customer when saving.", "أدخل الاسم ورقم الهاتف لإضافة العميل."))));
-                clearTimeout(creditAlertTimer);
-                creditAlertTimer=setTimeout(function(){
-                    if(sequence===creditLookupSequence) {
-                        $('#creditStatus').removeClass('alert alert-danger py-2 mb-0 mt-2').text('');
-                    }
-                    creditAlertTimer=null;
-                }, 4000);
-                return;
-            }
-            const exact = res.rows.filter(function (r) {
-                return field === 'mobile' ? String(r.MobileNo || '') === q
-                    : field === 'number' && (String(r.CustomerNo) === q || String(r.MobileNo || '') === q);
-            });
-            if (focusAfterSelect && exact.length === 1) { chooseCustomerSuggestion(exact[0]); return; }
-            const target = input || document.getElementById(field === 'name' ? 'customerName' : field === 'mobile' ? 'mobile' : 'customerNo');
-            if (document.activeElement === target) showCustomerSuggestions(target, res.rows);
-            $('#creditStatus').text(@Html.Raw(System.Web.Helpers.Json.Encode(T("Select a matching customer above.", "اختر العميل المطابق أعلاه."))));
-        }).fail(function () {
-            if (sequence === creditLookupSequence && input && document.activeElement === input)
-                showCustomerSuggestions(input, [], customerLookupUnavailable);
-        });
-    }
-    function creditField(element) { return element.id==='customerName'?'name':element.id==='mobile'?'mobile':'number'; }
-
     $(document).on('change', '#customerType', function () {
-        closeCustomerSuggestions();
-        let isCustomer = selectedPaymentType===5 || $(this).val() === 'customer';
-        if(selectedPaymentType===5) $(this).val('customer');
+        let isCustomer = $(this).val() === 'customer';
         $('#customerNo,#customerName,#mobile').prop('disabled', !isCustomer);
         $('.customer-optional-pill').toggleClass('disabled-pill', !isCustomer);
         if (!isCustomer) {
-            clearCustomerDue();
             $('#customerNo,#customerName,#mobile').val('');
             $('#txtCustBalance').val('0.000');
             focusSearchForDesktop();
@@ -1978,92 +1662,32 @@ $(document).on('input', '#searchInput', function () {
         }
     });
 
-    $(document).on('input', '#customerNo,#mobile,#customerName', function () {
-        clearCustomerDue();
-        if(this.id!=='customerName') $(this).val(onlyDigits($(this).val()));
-        var input = this, field = creditField(input), value = $(input).val();
-        const wasSelected = !!selectedCreditCustomer;
-        resetCreditCustomer(false);
-        // Preserve the name and mobile entered for a new customer.
-        if (selectedPaymentType === 5 && wasSelected) $('#customerNo,#customerName,#mobile').not(input).val('');
-        else if (selectedPaymentType === 5 && input.id !== 'customerNo') $('#customerNo').val('');
-        if (String(value).trim()) {
-            creditLookupTimer = setTimeout(function () { lookupCreditCustomer(value, field, false, input); }, 300);
-        }
+    $(document).on('input', '#customerNo,#mobile', function () {
+        let clean = onlyDigits($(this).val());
+        $(this).val(clean);
     });
 
-    $(document).on('keydown', '#customerNo,#mobile,#customerName', function (e) {
-        if (suggestionField === this && e.key === 'Escape') {
+    $(document).on('keydown', '#customerNo,#mobile', function (e) {
+        if (e.which === 13) {
             e.preventDefault();
-            closeCustomerSuggestions();
-            return;
-        }
-        if (suggestionField === this && customerMatches.length) {
-            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                e.preventDefault();
-                const direction = e.key === 'ArrowDown' ? 1 : -1;
-                suggestionIndex = suggestionIndex === -1 && direction < 0 ? customerMatches.length - 1
-                    : (suggestionIndex + direction + customerMatches.length) % customerMatches.length;
-                const option = $('#posCustomerOption' + suggestionIndex);
-                option.siblings().removeClass('active').attr('aria-selected', 'false');
-                option.addClass('active').attr('aria-selected', 'true');
-                $(this).attr('aria-activedescendant', option.attr('id'));
-                option[0].scrollIntoView({ block: 'nearest' });
-                return;
-            }
-            if (e.key === 'Enter') {
-                e.preventDefault();
-                chooseCustomerSuggestion(customerMatches[Math.max(0, suggestionIndex)]);
-                return;
-            }
-        }
-        if (e.key === 'Enter' && (selectedPaymentType === 5 || this.id !== 'customerName')) {
-            e.preventDefault();
-            if (selectedPaymentType === 5) lookupCreditCustomer(this.value, creditField(this), true, this);
-            else {
-                clearTimeout(creditLookupTimer);
-                bindCustomerNo(this.value);
-            }
+            bindCustomerNo($(this).val());
         }
     });
 
-    $(document).on('blur', '#customerNo,#mobile,#customerName', function () {
-        clearTimeout(creditLookupTimer);
-        closeCustomerSuggestions();
-        if (!applyingCustomerSuggestion && selectedPaymentType !== 5 &&
-            $('#customerType').val() === 'customer' && this.id !== 'customerName') {
-            bindCustomerNo(this.value, true);
-        }
+    $(document).on('blur', '#customerNo,#mobile', function () {
+        if ($(this).val()) bindCustomerNo($(this).val());
     });
 
-        function hasPosCreditCustomer() {
-            return Number($('#posCreditCustomerId').val()) > 0 ||
-                ($.trim($('#customerName').val()).length > 0 && /^[0-9]+$/.test($.trim($('#mobile').val())));
-        }
         $(document).on('click', '.payment-btn', function () {
 
-            closeCustomerSuggestions();
             $('.payment-btn').removeClass('active');
             $(this).addClass('active');
 
-            const previousPaymentType = selectedPaymentType;
-            const previousCredit = selectedCreditCustomer;
-            const hasCustomerDetails = ['#customerNo', '#customerName', '#mobile']
-                .some(function (selector) { return $.trim($(selector).val()).length > 0; });
-            selectedPaymentType = parseInt($(this).data('payment'), 10);
+            selectedPaymentType =
+                parseInt($(this).data('payment'), 10);
 
-            if (previousPaymentType !== 5 && selectedPaymentType === 5) {
-                resetCreditCustomer(false);
-                $('#customerType').prop('disabled', true).val('customer').trigger('change');
-            } else if (previousPaymentType === 5 && selectedPaymentType !== 5) {
-                resetCreditCustomer(false);
-                $('#customerType').prop('disabled', false)
-                    .val(hasCustomerDetails ? 'customer' : 'walkin').trigger('change');
-                if (previousCredit) $('#txtCustBalance').val(money(previousCredit.Balance));
-            }
-            $('#creditCustomerPanel').toggle(selectedPaymentType === 5);
             selectedPaymentText =
-                selectedPaymentType === 5 ? 'Credit' : selectedPaymentType === 2
+                selectedPaymentType === 2
                     ? 'Knet'
                     : selectedPaymentType === 3
                         ? 'Split'
@@ -2157,9 +1781,8 @@ $(document).on('input', '#searchInput', function () {
                 $('#splitCardRow').hide();
                 $('#split-card-amount').val('0.000');
 
-                const cashDue = payable.toFixed(3);
-                $('#net-payable').val(cashDue);
-                $('#cash-amount').attr('data-skip-numeric-autoselect', '').val(cashDue);
+                $('#net-payable').val(payable.toFixed(3));
+                $('#cash-amount').val('');
                 $('#balance-amount').val('0.000');
 
                 $('#cashPaymentError').hide().text('');
@@ -2195,11 +1818,6 @@ $(document).on('input', '#searchInput', function () {
                 return;
             }
 
-            if (selectedPaymentType === 5) {
-                if (!hasPosCreditCustomer()) { alert(@Html.Raw(System.Web.Helpers.Json.Encode(T("Select a customer or enter a name and mobile number.", "اختر عميلاً آجلاً مسجلاً.")))); return; }
-                if (!confirm(@Html.Raw(System.Web.Helpers.Json.Encode(T("Save this sale as fully unpaid credit?", "حفظ البيع بالكامل على الحساب؟"))))) return;
-                savePayment(0, 0, 0); return;
-            }
             // KNET / LINK DIRECT SAVE; split remains Cash + Knet only.
             savePayment(0, 0, payable);
         });
@@ -2461,9 +2079,7 @@ $(document).on('input', '#searchInput', function () {
 
                 if (e.key === 'Enter') {
                     e.preventDefault();
-                    if (!e.repeat && !(e.originalEvent && e.originalEvent.repeat)) {
-                        $('#btn-confirm-payment').trigger('click');
-                    }
+                    $('#btn-confirm-payment').trigger('click');
                 }
             }
         );
@@ -2476,19 +2092,12 @@ $(document).on('input', '#searchInput', function () {
             }
         );
 
-        // Keep the cash input focused when a pointer activates the keypad.
-        $('#cashPaymentModal .keypad-btn').on('mousedown', function (e) {
-            if (selectedPaymentType === 1 && e.which === 1) {
-                e.preventDefault();
-            }
-        });
-
         $(document).on(
             'click',
             '#cashPaymentModal .keypad-btn',
             function () {
 
-                let key = this.getAttribute('data-key');
+                let key = $(this).data('key');
                 let action = $(this).data('action');
                 let input = $(activePaymentInput);
 
@@ -2498,15 +2107,11 @@ $(document).on('input', '#searchInput', function () {
                 }
 
                 let current = String(input.val() || '');
-                const cashOnly = selectedPaymentType === 1;
-                const field = input[0];
-                const start = cashOnly ? field.selectionStart : current.length;
-                const end = cashOnly ? field.selectionEnd : current.length;
 
                 if (
-                    !cashOnly && (current === '0.000' ||
+                    current === '0.000' ||
                     current === '0.00' ||
-                    current === '0')
+                    current === '0'
                 ) {
                     current = '';
                 }
@@ -2529,10 +2134,7 @@ $(document).on('input', '#searchInput', function () {
                 }
 
                 if (action === 'back') {
-                    const deleteFrom = start === end ? Math.max(start - 1, 0) : start;
-                    input.val(cashOnly
-                        ? current.slice(0, deleteFrom) + current.slice(end)
-                        : current.slice(0, -1));
+                    input.val(current.slice(0, -1));
 
                     if (input.attr('id') === 'split-card-amount') {
                         splitCardWasEdited = true;
@@ -2545,18 +2147,22 @@ $(document).on('input', '#searchInput', function () {
                     );
 
                     input.focus();
-                    if (cashOnly) field.setSelectionRange(deleteFrom, deleteFrom);
                     return;
                 }
 
-                if (key === null || key === '') return;
+                key = String(key || '');
 
-                const before = cashOnly ? current.slice(0, start) : current;
-                const after = cashOnly ? current.slice(end) : '';
-                if (key === '.' && (before + after).includes('.')) return;
+                if (!key) {
+                    return;
+                }
 
-                const nextValue = cleanCashValue(before + key + after);
-                input.val(nextValue);
+                if (key === '.' && current.indexOf('.') >= 0) {
+                    return;
+                }
+
+                input.val(
+                    cleanCashValue(current + key)
+                );
 
                 if (input.attr('id') === 'split-card-amount') {
                     splitCardWasEdited = true;
@@ -2569,10 +2175,6 @@ $(document).on('input', '#searchInput', function () {
                 );
 
                 input.focus();
-                if (cashOnly) {
-                    const caret = Math.min(before.length + key.length, nextValue.length);
-                    field.setSelectionRange(caret, caret);
-                }
             }
         );
 
@@ -2692,11 +2294,6 @@ $(document).on('input', '#searchInput', function () {
 
         $('#cashPaymentModal').on('shown.bs.modal', function () {
 
-            if (selectedPaymentType === 1) {
-                $('#cash-amount').focus().select();
-                return;
-            }
-
             setTimeout(function () {
                 $(paymentModalFocusTarget)
                     .focus()
@@ -2706,7 +2303,7 @@ $(document).on('input', '#searchInput', function () {
 
         $('#cashPaymentModal').on('hidden.bs.modal', function () {
 
-            $('#cash-amount').removeAttr('data-skip-numeric-autoselect').val('');
+            $('#cash-amount').val('');
             $('#split-card-amount').val('0.000');
             $('#balance-amount').val('0.000');
 
@@ -2767,7 +2364,6 @@ $(document).on('input', '#searchInput', function () {
         $('.view-toggle').removeClass('active');
         $(this).addClass('active');
         $('#productGrid').toggleClass('list-view', view === 'list');
-        requestAnimationFrame(checkProductGridScroll);
     });
 
     setInterval(function () {
@@ -2775,7 +2371,7 @@ $(document).on('input', '#searchInput', function () {
         $('#liveClock').text(('0' + d.getDate()).slice(-2) + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + d.getFullYear() + ' ' + d.toLocaleTimeString());
     }, 1000);
 
-    // Initial POS details are already rendered by TouchPOS().
+    refreshTouchInfo();
     loadCart();
     $('#customerType').trigger('change');
     //$('#searchInput').focus();

@@ -328,8 +328,7 @@
                     <div class="col-md-8">
                         <span class="input-group">
                             <label class="col-form-label col-form-label-sm font-weight-bold pb-0 text-white px-2">@POS.Localization.Content.Search :</label>
-                            <input type="text" name="txItemSearch" id="txItemSearch" class="form-control form-control-sm font-weight-bold"
-                                   placeholder="@(Convert.ToString(Session["lang"]).StartsWith("ar", StringComparison.OrdinalIgnoreCase) ? "ابحث عن صنف أو باركود" : "Search item or barcode")" />
+                            <input type="text" name="txItemSearch" id="txItemSearch" class="form-control form-control-sm font-weight-bold" />
                         </span>
                     </div>
                 </div>
@@ -389,7 +388,7 @@
 
 </form>
 
-@section scripts {
+<script src="~/Scripts/jquery-3.7.1.min.js"></script>
 <script src="~/CustomJs/sweetalert.min.js"></script>
 
 <script src="@(Url.Content("~/CustomJs/Item.js") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/CustomJs/Item.js")).Ticks)"></script>
@@ -738,7 +737,7 @@ $(document).on("click", ".btnGenerateBarcode", function () {
             if (response.success) {
                 var rowNo = (row.index() + 1).toString().padStart(3, '0');
                 var barcode = response.code + rowNo;
-                barcodeTextbox.val(barcode).data('generatedBarcode', barcode);
+                barcodeTextbox.val(barcode);
             }
             else {
                 alert(response.message);
@@ -869,4 +868,3 @@ $(document).on("click", ".btnGenerateBarcode", function () {
         $("#BarcodePrintQty").focus().select();
     });
 </script>
-}

@@ -17,52 +17,10 @@ using Warning = Microsoft.Reporting.WebForms.Warning;
 
 namespace POS.Controllers
 {
-    public partial class SalesController : Controller
+    public class SalesController : Controller
     {
         public GenericUnitOfWork _unitOfWork = new GenericUnitOfWork();
         private readonly POSDBMEntities db;
-
-        private const string TouchCategoryCacheKey = "MVC_Elite:TouchCategoryLabels:v1";
-        private static readonly object TouchCategoryCacheLock = new object();
-
-        private sealed class TouchCategoryLabel
-        {
-            public int? GROUP_CODE { get; set; }
-            public string GROUP_NAME_ENG { get; set; }
-            public string GROUP_NAME_Arb { get; set; }
-        }
-
-        private List<TouchCategoryLabel> GetTouchCategoryLabels()
-        {
-            var cache = System.Web.HttpRuntime.Cache;
-            lock (TouchCategoryCacheLock)
-            {
-                var labels = cache[TouchCategoryCacheKey] as List<TouchCategoryLabel>;
-                if (labels != null) return labels;
-
-                labels = db.POS_GROUP.AsNoTracking()
-                    .Where(group => group.GROUP_CODE.HasValue)
-                    .Select(group => new TouchCategoryLabel
-                    {
-                        GROUP_CODE = group.GROUP_CODE,
-                        GROUP_NAME_ENG = group.GROUP_NAME_ENG,
-                        GROUP_NAME_Arb = group.GROUP_NAME_Arb
-                    }).ToList();
-
-                cache.Insert(TouchCategoryCacheKey, labels, null,
-                    DateTime.UtcNow.AddSeconds(15),
-                    System.Web.Caching.Cache.NoSlidingExpiration);
-                return labels;
-            }
-        }
-
-        internal static void InvalidateTouchCategoryLabels()
-        {
-            lock (TouchCategoryCacheLock)
-            {
-                System.Web.HttpRuntime.Cache.Remove(TouchCategoryCacheKey);
-            }
-        }
 
         public SalesController()
         {
@@ -99,29 +57,6 @@ namespace POS.Controllers
                 FROM dbo.POS_AppSetup WHERE LTRIM(RTRIM(store_code))=@Store AND PosNo=@Pos",
                 new SqlParameter("@Store", storeNo.Trim()), new SqlParameter("@Pos", posNo)).FirstOrDefault();
             return string.Equals((flag ?? "N").Trim(), "Y", StringComparison.OrdinalIgnoreCase);
-        }
-
-        private TouchDiscountSettings GetTouchDiscountSettings(string storeNo, short posNo)
-        {
-            return db.Database.SqlQuery<TouchDiscountSettings>(
-                @"SELECT TOP (1) ISNULL(AllowFullDiscount,N'N') AS AllowFullDiscount,
-                         ISNULL(PerItemDiscountInGrid,N'N') AS PerItemDiscountInGrid
-                  FROM dbo.POS_AppSetup
-                  WHERE LTRIM(RTRIM(store_code))=@StoreNo AND PosNo=@PosNo",
-                new SqlParameter("@StoreNo", (storeNo ?? "").Trim()),
-                new SqlParameter("@PosNo", posNo)).FirstOrDefault()
-                ?? new TouchDiscountSettings();
-        }
-
-        private static bool IsDiscountEnabled(string flag)
-        {
-            return string.Equals((flag ?? "N").Trim(), "Y", StringComparison.OrdinalIgnoreCase);
-        }
-
-        public sealed class TouchDiscountSettings
-        {
-            public string AllowFullDiscount { get; set; }
-            public string PerItemDiscountInGrid { get; set; }
         }
 
         // Amount is a discount on the entire row; percentage follows quantity changes.
@@ -180,19 +115,18 @@ namespace POS.Controllers
             ViewBag.Currency = isArabic ? "د.ك" : "KD";
             ViewBag.VatPercent = 2;
             ViewBag.StoreNo = storeNo;
-            var discountSettings = GetTouchDiscountSettings(storeNo, posNo);
-            ViewBag.AllowFullDiscount = IsDiscountEnabled(discountSettings.AllowFullDiscount);
-            ViewBag.PerItemDiscountInGrid = IsDiscountEnabled(discountSettings.PerItemDiscountInGrid);
+            ViewBag.AllowFullDiscount = IsFullDiscountAllowed(storeNo, posNo);
+            ViewBag.PerItemDiscountInGrid = IsItemDiscountAllowed(storeNo, posNo);
             ViewBag.PosNo = posNo;
-            ViewBag.CreditSalesEnabled = ModuleAccess.Has(HttpContext,PosModule.TouchPos) && CreditSalesEnabled();
             ViewBag.UserName = GetUserName();
             ViewBag.InvoiceNo = GetInvoiceNo(storeNo, posNo);
             ViewBag.ShiftNo = GetShiftNo(storeNo, posNo);
 
-            int gridTotal;
-            var items = GetItemList(null, false, 1, 48, out gridTotal, null, true);
-            ViewBag.GridTotal = gridTotal;
-            ViewBag.ItemGroups = GetTouchCategoryLabels()
+            var items = GetItemList(null);
+            ViewBag.ItemGroups = db.POS_GROUP.AsNoTracking()
+                .Where(group => group.GROUP_CODE.HasValue)
+                .Select(group => new { group.GROUP_CODE, group.GROUP_NAME_ENG, group.GROUP_NAME_Arb })
+                .ToList()
                 .GroupBy(group => group.GROUP_CODE.Value)
                 .Select(group =>
                 {
@@ -214,60 +148,10 @@ namespace POS.Controllers
         }
 
         [HttpGet]
-        public ActionResult ProductGrid(string search = null, int page = 1, int? group = null)
-        {
-            Response.Cache.SetNoStore();
-            if (Session["UserName"] == null || !ModuleAccess.Has(HttpContext, PosModule.TouchPos))
-                return new HttpStatusCodeResult(403);
-            const int pageSize = 48;
-            page = Math.Max(1, page);
-            int total;
-            var rows = GetItemList(search, false, page, pageSize, out total, group, true);
-            bool arabic = IsArabicLanguage();
-            return Json(new
-            {
-                page = page,
-                totalPages = (int)Math.Ceiling(total / (double)pageSize),
-                items = rows.Select(x => new
-                {
-                    barcode = x.BarCode,
-                    productNo = x.Product_No,
-                    name = arabic && !string.IsNullOrWhiteSpace(x.Product_NameArb)
-                        ? x.Product_NameArb : (!string.IsNullOrWhiteSpace(x.Product_NameEng)
-                            ? x.Product_NameEng : x.Product_NameArb),
-                    price = x.Product_SalePrice.ToString("0.000", CultureInfo.InvariantCulture),
-                    image = x.HasItemImage ? Url.Action("Index", "TouchProductImage", new { id = x.ImageItemId })
-                        : Url.Content("~/Content/noimage.png")
-                }).ToList()
-            }, JsonRequestBehavior.AllowGet);
-        }
-
-        [HttpGet]
-        public ActionResult ExactProductCode(string code)
-        {
-            Response.Cache.SetNoStore();
-            if (Session["UserName"] == null || !ModuleAccess.Has(HttpContext, PosModule.TouchPos))
-                return new HttpStatusCodeResult(403);
-            code = (code ?? "").Trim();
-            if (code.Length == 0) return Json(new { exists = false }, JsonRequestBehavior.AllowGet);
-            var found = db.Database.SqlQuery<int>(@"
-                SELECT TOP (1) 1 FROM POS_ItemPacking P
-                INNER JOIN POS_ITEM I ON P.Product_No = I.Product_No
-                " + StorePackingSql.Join + @"
-                WHERE ISNULL(P.BarCode, '') <> '' AND ISNULL(P.Product_No, '') <> ''
-                  AND ISNULL(I.Product_No, '') <> '' AND " + StorePackingSql.Available + @"
-                  AND (LOWER(LTRIM(RTRIM(P.BarCode))) = LOWER(@Code)
-                    OR LOWER(LTRIM(RTRIM(P.Product_No))) = LOWER(@Code))",
-                StorePackingSql.StoreParameter(GetStoreNo()), new SqlParameter("@Code", code)).FirstOrDefault();
-            return Json(new { exists = found == 1 }, JsonRequestBehavior.AllowGet);
-        }
-
-        [HttpGet]
         public JsonResult GetTouchInfo()
         {
             string storeNo = GetStoreNo();
             short posNo = GetPosNo();
-            var discountSettings = GetTouchDiscountSettings(storeNo, posNo);
 
             return Json(new
             {
@@ -276,8 +160,8 @@ namespace POS.Controllers
                 userName = GetUserName(),
                 invoiceNo = GetInvoiceNo(storeNo, posNo),
                 shiftNo = GetShiftNo(storeNo, posNo),
-                allowFullDiscount = IsDiscountEnabled(discountSettings.AllowFullDiscount),
-                perItemDiscountInGrid = IsDiscountEnabled(discountSettings.PerItemDiscountInGrid),
+                allowFullDiscount = IsFullDiscountAllowed(storeNo, posNo),
+                perItemDiscountInGrid = IsItemDiscountAllowed(storeNo, posNo),
                 lang = GetSessionValue()
             }, JsonRequestBehavior.AllowGet);
         }
@@ -292,7 +176,9 @@ namespace POS.Controllers
         //public JsonResult ItemSearch(string search)
         //{
         //    // return Json(GetItemList(search), JsonRequestBehavior.AllowGet);
+
         //}
+
 
         [HttpGet]
         public JsonResult ItemSearch(string search, int page = 1)
@@ -304,10 +190,14 @@ namespace POS.Controllers
                 page = 1;
             }
 
-            int totalItems;
-            var pageItems = GetItemList(search, false, page, pageSize, out totalItems);
+            // Item Search ke liye images load nahi hongi.
+            var allItems = GetItemList(search, false);
 
-            var items = pageItems
+            int totalItems = allItems.Count;
+
+            var items = allItems
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
                 .Select(x => new
                 {
                     x.Product_SalePrice,
@@ -356,7 +246,6 @@ namespace POS.Controllers
             if (customer != null)
             {
                 result.found = true;
-                result.CustomerId = customer.id;
                 result.Customerno = Convert.ToString(customer.Custno);
                 result.Customername = customer.CustomerName ?? "";
                 result.MobileNo = customer.MobileNo ?? "";
@@ -400,119 +289,8 @@ namespace POS.Controllers
                 ORDER BY CASE WHEN P.BarCode=@code THEN 0 ELSE 1 END, P.Id, I.id;",
                 new SqlParameter("@code", code), StorePackingSql.StoreParameter(storeNo)).FirstOrDefault();
 
-            //if (result == null)
-            //    return CartJson(false, "Item Not Found");
-
-            // Vegetable / weighing scale barcode fallback
             if (result == null)
-            {
-                // Validate weighing scale barcode
-                if (code.Length != 13 ||
-                    code.Any(c => c < '0' || c > '9'))
-                {
-                    return CartJson(false, "Item Not Found");
-                }
-
-                // Get barcode settings for current Store and POS
-                var barcodeSetup = _unitOfWork
-                    .GetRepositoryInstance<POS_AppSetup>()
-                    .GetListParameter(x =>
-                        x.PosNo == posNo &&
-                        x.store_code == storeNo.Trim())
-                    .FirstOrDefault();
-
-                if (barcodeSetup == null)
-                    return CartJson(false, "Item Not Found");
-
-                int prefix = Convert.ToInt32(barcodeSetup.Prefix);
-                int barcodeType = Convert.ToInt32(
-                    barcodeSetup.BARCODE_TYPE_CODE);
-
-                // Validate configured prefix
-                if (Convert.ToInt32(code.Substring(0, 2)) != prefix)
-                    return CartJson(false, "Item Not Found");
-
-                string itemBarcode;
-
-                // Extract actual vegetable barcode
-                if (barcodeType == 4)
-                {
-                    itemBarcode = code.Substring(3, 4);
-                }
-                else if (barcodeType == 5)
-                {
-                    itemBarcode = code.Substring(2, 5);
-                }
-                else
-                {
-                    return CartJson(false, "Invalid Barcode Type");
-                }
-
-                // Fetch vegetable item using extracted barcode
-                result = db.Database.SqlQuery<TouchPackingLookup>(@"
-        SELECT TOP (1)
-            P.BarCode,
-            P.Product_No,
-            P.UnitID,
-            COALESCE(SP.Packing, P.Packing) AS Packing,
-            I.Product_NameEng,
-            I.Product_NameArb,
-            I.Product_Group,
-            I.SUPP_CODE,
-            I.SUPP_NAME,
-            I.SUPP_NAME_ENG,
-            P.SaleLast AS BaseSaleLast,
-            COALESCE(
-                SP.SalePriceOverride,
-                SP.SaleLast,
-                P.SaleLast
-            ) AS SaleLast,
-            COALESCE(
-                SP.CostAvg,
-                P.CostAvg
-            ) AS CostAvg
-        FROM dbo.POS_ItemPacking P
-        JOIN dbo.POS_ITEM I
-            ON P.Product_No = I.Product_No
-        " + StorePackingSql.Join + @"
-        WHERE P.BarCode = @code
-          AND " + StorePackingSql.Available + @"
-        ORDER BY P.Id, I.id;",
-                    new SqlParameter("@code", itemBarcode),
-                    StorePackingSql.StoreParameter(storeNo)
-                ).FirstOrDefault();
-
-                if (result == null)
-                    return CartJson(false, "Item Not Found");
-
-                decimal salePrice = ToDecimal(result.SaleLast);
-
-                if (salePrice <= 0)
-                    return CartJson(false, "Invalid Item Sale Price");
-
-                // Extract total price from weighing scale barcode
-                decimal barcodeAmount =
-                    decimal.Parse(
-                        code.Substring(7, 5),
-                        CultureInfo.InvariantCulture
-                    ) / 1000m;
-
-                if (barcodeAmount <= 0)
-                    return CartJson(false, "Invalid Barcode Amount");
-
-                // Calculate actual vegetable quantity
-                qty = Math.Round(barcodeAmount / salePrice, 3);
-
-                if (qty <= 0)
-                    return CartJson(false, "Invalid Item Quantity");
-
-                // Prevent charging a different amount due to quantity rounding
-                if (Math.Round(qty * salePrice, 3) != barcodeAmount)
-                    return CartJson(false, "Barcode Amount Mismatch");
-
-                // Use original item barcode for existing stock and cart logic
-                code = result.BarCode;
-            }
+                return CartJson(false, "Item Not Found");
 
             try
             {
@@ -764,40 +542,6 @@ namespace POS.Controllers
             return CartJson(true, "");
         }
 
-        private bool CreditSalesEnabled()
-        {
-            return db.Database.SqlQuery<int>(@"SELECT CASE WHEN COL_LENGTH(N'dbo.POS_DayMast',N'PosCreditCustomerId') IS NOT NULL
-                AND OBJECT_ID(N'dbo.POS_CustomerPaymentAllocation',N'U') IS NOT NULL
-                AND OBJECT_ID(N'dbo.vw_PosCustomerOpeningDue',N'V') IS NOT NULL THEN 1 ELSE 0 END;").Single() == 1;
-        }
-
-        public sealed class CreditCustomerRow
-        {
-            public int CustomerNo { get; set; }
-            public string MobileNo { get; set; }
-            public int Id { get; set; }
-            public string Code { get; set; }
-            public string NameEn { get; set; }
-            public string NameAr { get; set; }
-            public int PaymentDays { get; set; }
-            public decimal Balance { get; set; }
-        }
-        [HttpGet]
-        public JsonResult SearchCreditCustomers(string q,string field=null)
-        {
-            if (Session["UserName"]==null || !ModuleAccess.Has(HttpContext,PosModule.TouchPos))
-                return Json(new { success=false },JsonRequestBehavior.AllowGet);
-            q=(q??"").Trim();
-            if(q.Length<1 || q.Length>100) return Json(new { success=false },JsonRequestBehavior.AllowGet);
-            field=(field??"").Trim().ToLowerInvariant();
-            if(field!="number" && field!="customerno" && field!="mobile" && field!="name") field="all";
-            var rows=db.Database.SqlQuery<CreditCustomerRow>("SELECT TOP (12) h.id AS Id, CONVERT(nvarchar(20),h.Custno) AS Code,h.CustomerName AS NameEn,h.CustomerName AS NameAr,0 AS PaymentDays,CONVERT(decimal(18,3),ISNULL(h.Purchaseamt,0)) AS Balance,h.Custno AS CustomerNo,h.MobileNo FROM dbo.POS_ShareHolder h WHERE h.Custno>0 AND NULLIF(LTRIM(RTRIM(h.CustomerName)),N'') IS NOT NULL"+
-                " AND ((@field IN ('number','customerno','all') AND CHARINDEX(@q,CONVERT(nvarchar(20),h.Custno))>0) OR (@field IN ('number','mobile','all') AND CHARINDEX(@q,h.MobileNo)>0) OR (@field IN ('name','all') AND CHARINDEX(@q,h.CustomerName)>0)) ORDER BY CASE WHEN CONVERT(nvarchar(20),h.Custno)=@q OR h.MobileNo=@q OR h.CustomerName=@q THEN 0 ELSE 1 END,h.Custno,h.id",
-                new SqlParameter("@q",q),new SqlParameter("@field",field)).ToList();
-            Response.Cache.SetNoStore();
-            return Json(new { success=true, rows },JsonRequestBehavior.AllowGet);
-        }
-
         [HttpPost]
         public JsonResult SaveTouchPayment(TouchPaymentRequest formdata)
         {
@@ -859,7 +603,9 @@ namespace POS.Controllers
                     ? "رقم الفاتورة أو الجهاز غير صالح. حدّث الشاشة قبل الدفع."
                     : "Invalid invoice or POS number. Refresh the screen before payment." });
 
-            int shiftNo; 
+            int shiftNo = formdata.Ds_Shift > 0
+                ? formdata.Ds_Shift
+                : GetShiftNo(storeNo, posNo);
 
             var tempRows = _unitOfWork
                 .GetRepositoryInstance<POS_TempDayTran>()
@@ -944,11 +690,8 @@ namespace POS.Controllers
             bool isCard = formdata.PaymentTypeId == 2;
             bool isSplit = formdata.PaymentTypeId == 3;
             bool isLink = formdata.PaymentTypeId == 4;
-            bool isCredit = formdata.PaymentTypeId == 5;
-            if (isCredit && (!ModuleAccess.Has(HttpContext,PosModule.TouchPos) || !CreditSalesEnabled() || fullDiscountSale))
-                return Json(new {success=false,message="Credit sale is disabled or customer/amount is invalid."});
 
-            if (!isCash && !isCard && !isSplit && !isLink && !isCredit)
+            if (!isCash && !isCard && !isSplit && !isLink)
             {
                 return Json(new
                 {
@@ -970,20 +713,6 @@ namespace POS.Controllers
                 isCard = false;
                 isSplit = false;
                 isLink = false;
-            }
-            else if (isCredit)
-            {
-                try
-                {
-                    var cookie=Request.Cookies[System.Web.Helpers.AntiForgeryConfig.CookieName];
-                    System.Web.Helpers.AntiForgery.Validate(cookie==null?null:cookie.Value,Request.Headers["X-Credit-AntiForgery"]);
-                }
-                catch(Exception)
-                {
-                    return Json(new {success=false,message="Credit sale security token expired. Refresh the POS screen."});
-                }
-                if(formdata.Ds_Cash!=0 || formdata.Ds_Knet!=0 || formdata.Ds_Change!=0)
-                    return Json(new {success=false,message="Credit sales cannot include a cash/card tender."});
             }
             else if (isCash)
             {
@@ -1081,7 +810,7 @@ namespace POS.Controllers
                 );
             }
 
-            string payMode = isCredit ? "CREDIT" : isSplit
+            string payMode = isSplit
                 ? "SPLIT"
                 : isCard
                     ? "KNET"
@@ -1098,14 +827,7 @@ namespace POS.Controllers
 
             POS_ShareHolder custDetails = null;
 
-            if (isCredit)
-            {
-                custCode = 0;
-                custName = custName.Trim();
-                mobileNo = mobileNo.Trim();
-                custBalance = 0;
-            }
-            else if (custCode > 0 || !string.IsNullOrWhiteSpace(mobileNo))
+            if (custCode > 0 || !string.IsNullOrWhiteSpace(mobileNo))
             {
                 string custCodeText = custCode.ToString();
 
@@ -1178,34 +900,6 @@ namespace POS.Controllers
                 try
                 {
                     db.Database.CommandTimeout = 90;
-                    shiftNo = db.Database.SqlQuery<int>(@"SELECT ISNULL(MAX(Ds_RecNo),0)+1 FROM dbo.POS_DaySummary WITH (UPDLOCK,HOLDLOCK) WHERE Store_No=@Store AND Ds_PosNo=@Pos",
-                        new SqlParameter("@Store", storeNo.Trim()), new SqlParameter("@Pos", posNo)).Single();
-                    int? posCreditCustomerId = null;
-                    if (isCredit)
-                    {
-                        db.Database.ExecuteSqlCommand("EXEC dbo.usp_InventoryBegin;");
-                        try
-                        {
-                            var customer = ResolvePosCreditCustomer(formdata.PosCreditCustomerId, custName, mobileNo);
-                            if (customer.CreditLimit.HasValue &&
-                                (grandTotal > customer.CreditLimit.Value ||
-                                 PosCreditInvoices(storeNo.Trim(), customer.id)
-                                     .Sum(invoice => Math.Max(0m, invoice.Outstanding)) + grandTotal > customer.CreditLimit.Value))
-                                return Json(new { success = false, message = IsArabicLanguage()
-                                    ? "تم بلوغ الحد الائتماني. يرجى سداد المستحقات أولاً."
-                                    : "Credit limit reached. Please pay your outstanding dues first." });
-
-                            posCreditCustomerId = customer.id;
-                            custCode = customer.Custno.Value;
-                            custName = customer.CustomerName;
-                            mobileNo = customer.MobileNo;
-                        }
-                        catch (InvalidOperationException ex)
-                        {
-                            return Json(new { success = false, message = ex.Message });
-                        }
-                    }
-
 
                     // Keep the duplicate check and invoice insert in the same transaction.
                     if (db.POS_DayMast.Any(x => x.Store_No == storeNo &&
@@ -1222,7 +916,7 @@ namespace POS.Controllers
 
                     //string stockError = db.Database.SqlQuery<string>(@"SELECT TOP 1 'Not Enough Stock for Item ' + T.ItemCode + '. Available: ' + CONVERT(varchar(30),CAST(ISNULL(S.AvailableQty,0) AS decimal(18,3))) + ', Required: ' + CONVERT(varchar(30),CAST(T.RequiredQty AS decimal(18,3))) FROM (SELECT LTRIM(RTRIM(ISNULL(Ds_BarCode,''))) ItemCode,ISNULL(UOM_ID,0) UomId,SUM(ABS(CAST(ISNULL(Ds_Qty,0) AS decimal(18,3)))) RequiredQty FROM dbo.POS_TempDayTran WHERE LTRIM(RTRIM(ISNULL(Store_No,'')))=@StoreNo AND ISNULL(Ds_PosNo,0)=@PosNo AND ISNULL(Ds_Rate,0)>=0 GROUP BY LTRIM(RTRIM(ISNULL(Ds_BarCode,''))),ISNULL(UOM_ID,0)) T OUTER APPLY (SELECT SUM(CAST(ISNULL(StockQty,0) AS decimal(18,3))) AvailableQty FROM dbo.POS_Stock WHERE LTRIM(RTRIM(ISNULL(Store_Code,'')))=@StoreNo AND LTRIM(RTRIM(ISNULL(ItemCode,'')))=T.ItemCode AND ISNULL(uomid,0)=T.UomId) S WHERE EXISTS (SELECT 1 FROM dbo.POS_AppSetup WHERE LTRIM(RTRIM(ISNULL(store_code,'')))=@StoreNo AND ISNULL(PosNo,0)=@PosNo AND UPPER(LTRIM(RTRIM(ISNULL(Stock,''))))='Y') AND ISNULL(S.AvailableQty,0)<T.RequiredQty", new SqlParameter("@StoreNo", storeNo.Trim()), new SqlParameter("@PosNo", posNo)).FirstOrDefault();
 
-                    if (!isCredit) db.Database.ExecuteSqlCommand("EXEC dbo.usp_InventoryBegin;");
+                    db.Database.ExecuteSqlCommand("EXEC dbo.usp_InventoryBegin;");
 
                     string stockError = db.Database.SqlQuery<string>(@"
 ;WITH Cart AS
@@ -1535,10 +1229,6 @@ new SqlParameter("@PosNo", posNo));
                     db.POS_DayMast.Add(dayMast);
                     db.SaveChanges();
 
-                    if (posCreditCustomerId.HasValue)
-                        db.Database.ExecuteSqlCommand("UPDATE dbo.POS_DayMast SET PosCreditCustomerId=@customer WHERE id=@invoice;",
-                            new SqlParameter("@customer", posCreditCustomerId.Value), new SqlParameter("@invoice", dayMast.id));
-
                     db.Database.ExecuteSqlCommand(@"
     UPDATE dbo.POS_DayMast
        SET DeliveryCharges =
@@ -1587,15 +1277,11 @@ new SqlParameter("@PosNo", posNo));
                         new SqlParameter("@PosNo", posNo)
                     );
 
-                    if (posCreditCustomerId.HasValue)
+                    if (custCode != 0)
                     {
-                        db.Database.ExecuteSqlCommand(
-                            "UPDATE dbo.POS_ShareHolder SET Purchaseamt = ISNULL(Purchaseamt, 0) + @Amt WHERE id = @Id;",
-                            new SqlParameter("@Amt", grandTotal),
-                            new SqlParameter("@Id", posCreditCustomerId.Value));
-                    }
-                    else if (custCode != 0)
-                    {
+                        decimal shareAmount =
+                            custBalance + grandTotal;
+
                         if (custDetails == null)
                         {
                             db.Database.ExecuteSqlCommand(@"
@@ -1614,7 +1300,7 @@ new SqlParameter("@PosNo", posNo));
                             @MobileNo
                         )",
                                 new SqlParameter("@CustNo", custCode),
-                                new SqlParameter("@Amt", grandTotal),
+                                new SqlParameter("@Amt", shareAmount),
                                 new SqlParameter(
                                     "@CustomerName",
                                     string.IsNullOrWhiteSpace(custName)
@@ -1633,19 +1319,19 @@ new SqlParameter("@PosNo", posNo));
                         {
                             db.Database.ExecuteSqlCommand(@"
                         UPDATE POS_ShareHolder
-                           SET Purchaseamt = ISNULL(Purchaseamt, 0) + @Amt,
-                               CustomerName = CASE WHEN EXISTS(SELECT 1 FROM dbo.ACC_CustomerLedger m WHERE m.CustomerId=POS_ShareHolder.id) THEN CustomerName ELSE
+                           SET Purchaseamt = @Amt,
+                               CustomerName =
                                    COALESCE(
                                        NULLIF(@CustomerName, ''),
                                        CustomerName
-                                   ) END,
-                               MobileNo = CASE WHEN EXISTS(SELECT 1 FROM dbo.ACC_CustomerLedger m WHERE m.CustomerId=POS_ShareHolder.id) THEN MobileNo ELSE
+                                   ),
+                               MobileNo =
                                    COALESCE(
                                        NULLIF(@MobileNo, ''),
                                        MobileNo
-                                   ) END
-                         WHERE id = @Id",
-                                new SqlParameter("@Amt", grandTotal),
+                                   )
+                         WHERE Custno = @CustNo",
+                                new SqlParameter("@Amt", shareAmount),
                                 new SqlParameter(
                                     "@CustomerName",
                                     custName ?? ""
@@ -1654,7 +1340,7 @@ new SqlParameter("@PosNo", posNo));
                                     "@MobileNo",
                                     mobileNo ?? ""
                                 ),
-                                new SqlParameter("@Id", custDetails.id)
+                                new SqlParameter("@CustNo", custCode)
                             );
                         }
                     }
@@ -1665,14 +1351,6 @@ AND UPPER(LTRIM(RTRIM(Stock)))='Y') THEN 1 ELSE 0 END;
 EXEC dbo.usp_InventoryAssertChanged @Enforce=@Enforce;",
 new SqlParameter("@StoreNo", storeNo.Trim()),
 new SqlParameter("@PosNo", posNo));
-                    POS.Services.PausedAccountsPosting.AssignSalesFinancialYear(db, storeNo, posNo, invoiceNo);
-                    // Automatic Accounts posting is temporarily paused.
-                    // db.Database.ExecuteSqlCommand(
-                    // "EXEC dbo.usp_PostPosSalesAccounting @StoreCode, @PosNo, @InvoiceNo, @IsReturn;",
-                    // new SqlParameter("@StoreCode", storeNo),
-                    // new SqlParameter("@PosNo", posNo),
-                    // new SqlParameter("@InvoiceNo", invoiceNo),
-                    // new SqlParameter("@IsReturn", false));
                     tran.Commit();
 
                     //try
@@ -1764,10 +1442,11 @@ new SqlParameter("@PosNo", posNo));
                 catch (Exception ex)
                 {
                     tran.Rollback();
+
                     return Json(new
                     {
                         success = false,
-                        message = ex.GetBaseException().Message
+                        message = ex.Message
                     });
                 }
             }
@@ -2370,7 +2049,7 @@ ORDER BY DT.Sno;";
 
         protected void PrintInvoice(string storeno, string posno, string invno)
         {
-            var qryInvoice = @"SELECT DM.Ds_InvoiceNo, DM.Ds_Date, DM.Ds_DateNo, DM.Ds_Time, DM.Ds_CustCode, DM.Ds_CustName AS Ds_Cust, DM.Ds_Amount, DM.DeliveryCharges, DM.Ds_Cashier, DM.Ds_PayMode, DM.Ds_PayAmt, DM.Ds_Change, DM.Ds_CustBalance, DM.Ds_Shift, DM.Ds_Cancel, DM.Ds_ZFlag, DM.Ds_ZNo, DM.Transfer_State, DM.Store_No, DM.Ds_Cash, DM.Ds_Knet, DM.Ds_Link, DM.Ds_Visa, DM.Ds_Master, DM.Ds_AmEx, DM.Ds_Coupon, DM.Ds_RetAmt,   DM.Ds_CostAmount, AP.CompanyName, AP.CompanyNameArb, AP.BranchNameArb, AP.AddressArb1, DT.Ds_Rate, DT.Ds_Qty, DT.Ds_BarCode, DT.Ds_ProdID, DT.Ds_Pname, COALESCE(NULLIF(LTRIM(RTRIM(DT.Ds_PnameEng)),N''),NULLIF(LTRIM(RTRIM(ReceiptItem.Product_NameEng)),N''),N'') AS Ds_PnameEng, DT.SUPP_CODE, DT.Group_code, DT.Ds_Total, DT.ItemDiscountMode, DT.ItemDiscountValue, DT.ItemDiscountAmount, AP.Image1, AP.Image2, AP.Whatsapp_no, AP.Phone, AP.Email, ASTUP.InvMes1, ASTUP.InvMes2, DM.DiscAmt FROM POS_DayMast DM INNER JOIN POS_DayTran DT ON DM.Ds_PosNo = DT.Ds_PosNo AND DM.Ds_InvoiceNo = DT.Ds_InvoiceNo AND DM.Store_No = DT.Store_No INNER JOIN POS_AppCompany AP ON DM.Store_No = AP.Store_Code AND DM.Ds_PosNo = Ap.PosNo INNER JOIN POS_AppSetup ASTUP ON DM.Store_No = ASTUP.store_code AND DM.Ds_PosNo = ASTUP.PosNo OUTER APPLY (SELECT TOP (1) I.Product_NameEng FROM dbo.POS_ITEM I WHERE I.Product_No=DT.Ds_ProdID ORDER BY I.id) ReceiptItem WHERE DM.STORE_NO=@StoreNo AND DM.Ds_PosNo=@PosNo AND DM.Ds_InvoiceNo=@InvoiceNo";
+            var qryInvoice = @"SELECT DM.Ds_InvoiceNo, DM.Ds_Date, DM.Ds_DateNo, DM.Ds_Time, DM.Ds_CustCode, DM.Ds_Amount, DM.DeliveryCharges, DM.Ds_Cashier, DM.Ds_PayMode, DM.Ds_PayAmt, DM.Ds_Change, DM.Ds_CustBalance, DM.Ds_Shift, DM.Ds_Cancel, DM.Ds_ZFlag, DM.Ds_ZNo, DM.Transfer_State, DM.Store_No, DM.Ds_Cash, DM.Ds_Knet, DM.Ds_Link, DM.Ds_Visa, DM.Ds_Master, DM.Ds_AmEx, DM.Ds_Coupon, DM.Ds_RetAmt,   DM.Ds_CostAmount, AP.CompanyName, AP.CompanyNameArb, AP.BranchNameArb, AP.AddressArb1, DT.Ds_Rate, DT.Ds_Qty, DT.Ds_BarCode, DT.Ds_ProdID, DT.Ds_Pname, COALESCE(NULLIF(LTRIM(RTRIM(DT.Ds_PnameEng)),N''),NULLIF(LTRIM(RTRIM(ReceiptItem.Product_NameEng)),N''),N'') AS Ds_PnameEng, DT.SUPP_CODE, DT.Group_code, DT.Ds_Total, DT.ItemDiscountMode, DT.ItemDiscountValue, DT.ItemDiscountAmount, AP.Image1, AP.Image2, AP.Whatsapp_no, AP.Phone, AP.Email, ASTUP.InvMes1, ASTUP.InvMes2, DM.DiscAmt FROM POS_DayMast DM INNER JOIN POS_DayTran DT ON DM.Ds_PosNo = DT.Ds_PosNo AND DM.Ds_InvoiceNo = DT.Ds_InvoiceNo AND DM.Store_No = DT.Store_No INNER JOIN POS_AppCompany AP ON DM.Store_No = AP.Store_Code AND DM.Ds_PosNo = Ap.PosNo INNER JOIN POS_AppSetup ASTUP ON DM.Store_No = ASTUP.store_code AND DM.Ds_PosNo = ASTUP.PosNo OUTER APPLY (SELECT TOP (1) I.Product_NameEng FROM dbo.POS_ITEM I WHERE I.Product_No=DT.Ds_ProdID ORDER BY I.id) ReceiptItem WHERE DM.STORE_NO=@StoreNo AND DM.Ds_PosNo=@PosNo AND DM.Ds_InvoiceNo=@InvoiceNo";
 
             ReportViewer reportViewer = new ReportViewer();
             reportViewer.ProcessingMode = ProcessingMode.Local;
@@ -2421,8 +2100,6 @@ ORDER BY DT.Sno;";
             ReportParameter reportParameter = new ReportParameter("ReportParameter1", "Print");
             reportViewer.LocalReport.SetParameters(new ReportParameter[] { reportParameter });
 
-            ApplyReceiptCustomerDue(reportViewer.LocalReport, db, storeno, posno, invno, lang);
-
             Warning[] warnings;
             string[] streamids;
             string mimeType, encoding, filenameExtension;
@@ -2447,17 +2124,8 @@ ORDER BY DT.Sno;";
             reader.Close();
         }
 
-        private List<TouchItemSearchViewModel> GetItemList(string search, bool includeImage = true)
+        private List<TouchItemSearchViewModel> GetItemList(string search  ,bool includeImage = true)
         {
-            int totalItems;
-            return GetItemList(search, includeImage, 0, 0, out totalItems);
-        }
-
-        private List<TouchItemSearchViewModel> GetItemList(string search, bool includeImage,
-            int page, int pageSize, out int totalItems, int? group = null, bool gridSearch = false)
-        {
-            totalItems = 0;
-            bool paged = page > 0 && pageSize > 0;
             // Checked with your POS_ItemPacking schema:
             // Product_SalePrice comes from POS_ItemPacking.SaleLast DECIMAL(18,3).
             // Packing comes from POS_ItemPacking.Packing INT, so we read it as string for UI.
@@ -2473,23 +2141,7 @@ ORDER BY DT.Sno;";
                   AND ISNULL(I.Product_No, '') <> ''
                   AND " + StorePackingSql.Available;
 
-            if (group.HasValue)
-            {
-                where += " AND TRY_CONVERT(INT, NULLIF(LTRIM(RTRIM(I.Product_Group)), '')) = @GroupCode";
-                parameters.Add(new SqlParameter("@GroupCode", group.Value));
-            }
-            if (gridSearch && !string.IsNullOrWhiteSpace(search))
-            {
-                // Literal substring search, not SQL LIKE wildcard matching.
-                where += @" AND CHARINDEX(LOWER(@GridSearch), LOWER(CONCAT(
-                    LTRIM(RTRIM(P.Product_No)), N' ', LTRIM(RTRIM(I.Product_NameEng)), N' ',
-                    LTRIM(RTRIM(I.Product_NameArb)), N' ',
-                    CASE WHEN @IsArabic = 1 THEN COALESCE(NULLIF(LTRIM(RTRIM(I.Product_NameArb)), ''), LTRIM(RTRIM(I.Product_NameEng)))
-                    ELSE COALESCE(NULLIF(LTRIM(RTRIM(I.Product_NameEng)), ''), LTRIM(RTRIM(I.Product_NameArb))) END,
-                    N' ', LTRIM(RTRIM(P.BarCode)), N' ', LTRIM(RTRIM(P.BarCode))))) > 0";
-                parameters.Add(new SqlParameter("@GridSearch", search.Trim()));
-            }
-            else if (!string.IsNullOrWhiteSpace(search))
+            if (!string.IsNullOrWhiteSpace(search))
             {
                 where += @"
                   AND
@@ -2503,17 +2155,11 @@ ORDER BY DT.Sno;";
 
                 parameters.Add(new SqlParameter("@Search", "%" + search.Trim() + "%"));
             }
-            string fromSql = @"
-                FROM POS_ItemPacking P
-                INNER JOIN POS_ITEM I ON P.Product_No = I.Product_No
-                " + StorePackingSql.Join + @"
-                LEFT JOIN POS_UOM U ON P.UnitID = U.UOM_ID
-                " + where;
-
+            string itemImageColumn = includeImage
+    ? "I.ItemImage AS ItemImage"
+    : "CAST(NULL AS VARBINARY(MAX)) AS ItemImage";
             string sql = @"
                 SELECT
-                    I.id AS ImageItemId,
-                    CAST(CASE WHEN DATALENGTH(I.ItemImage) > 0 THEN 1 ELSE 0 END AS bit) AS HasItemImage,
                     COALESCE(SP.SalePriceOverride, SP.SaleLast, P.SaleLast, 0) AS Product_SalePrice,
                     COALESCE(SP.CostAvg, P.CostAvg, 0) AS CostAvg,
                     CONVERT(NVARCHAR(50), ISNULL(P.BarCode, '')) AS BarCode,
@@ -2527,7 +2173,11 @@ ORDER BY DT.Sno;";
                     CONVERT(NVARCHAR(50), ISNULL(I.Store_No, '')) AS Store_No,
                     CONVERT(NVARCHAR(250), ISNULL(I.SUPP_NAME, '')) AS SUPP_NAME,
                    {ITEM_IMAGE_COLUMN}
-                 " + fromSql + @"
+                FROM POS_ItemPacking P
+                INNER JOIN POS_ITEM I ON P.Product_No = I.Product_No
+                " + StorePackingSql.Join + @"
+                LEFT JOIN POS_UOM U ON P.UnitID = U.UOM_ID
+                " + where + @"
                 ORDER BY
                     ISNULL(TRY_CONVERT(INT, NULLIF(I.Modify_DateNo, '')), 0) DESC,
                     CASE
@@ -2546,17 +2196,6 @@ ORDER BY DT.Sno;";
         ? "I.ItemImage AS ItemImage"
         : "CAST(NULL AS VARBINARY(MAX)) AS ItemImage"
 );
-
-            if (paged)
-            {
-                sql = "SELECT COUNT(*) AS TotalItems " + fromSql + ";\n" + sql
-                    + ", I.id, P.Id, U.id OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY;";
-                parameters.Add(new SqlParameter("@Offset", SqlDbType.BigInt)
-                {
-                    Value = ((long)page - 1) * pageSize
-                });
-                parameters.Add(new SqlParameter("@PageSize", SqlDbType.Int) { Value = pageSize });
-            }
 
             parameters.Add(StorePackingSql.StoreParameter(GetStoreNo()));
             parameters.Add(new SqlParameter("@IsArabic", IsArabicLanguage() ? 1 : 0));
@@ -2585,15 +2224,6 @@ ORDER BY DT.Sno;";
 
                     using (var reader = command.ExecuteReader())
                     {
-                        if (paged)
-                        {
-                            if (reader.Read())
-                                totalItems = Convert.ToInt32(reader["TotalItems"]);
-
-                            if (!reader.NextResult())
-                                throw new InvalidOperationException("Item search result is missing.");
-                        }
-
                         while (reader.Read())
                         {
                             items.Add(new TouchItemSearchViewModel
@@ -2609,8 +2239,6 @@ ORDER BY DT.Sno;";
                                 Packing = ReadString(reader, "Packing"),
                                 Store_No = ReadString(reader, "Store_No"),
                                 SUPP_NAME = ReadString(reader, "SUPP_NAME"),
-                                ImageItemId = Convert.ToInt32(reader["ImageItemId"]),
-                                HasItemImage = Convert.ToBoolean(reader["HasItemImage"]),
                                 ItemImage = reader["ItemImage"] == DBNull.Value ? null : (byte[])reader["ItemImage"]
                             });
                         }
@@ -2702,7 +2330,7 @@ ORDER BY DT.Sno;";
             try
             {
                 var setup = _unitOfWork.GetRepositoryInstance<POS_AppSetup>()
-                    .GetAllRecordsIQueryable().Where(x => x.PosNo == posNo && x.store_code == storeNo.Trim())
+                    .GetListParameter(x => x.PosNo == posNo && x.store_code == storeNo.Trim())
                     .FirstOrDefault();
 
                 //if (setup != null && setup.LastInv != null)
@@ -2717,7 +2345,7 @@ ORDER BY DT.Sno;";
 
                     bool exists = _unitOfWork
                         .GetRepositoryInstance<POS_DayMast>()
-                        .GetAllRecordsIQueryable().Where(x =>
+                        .GetListParameter(x =>
                             x.Store_No == storeNo.Trim() &&
                             x.Ds_PosNo == posNo &&
                             x.Ds_InvoiceNo == invoiceNo)
@@ -2732,7 +2360,7 @@ ORDER BY DT.Sno;";
             try
             {
                 int? max = _unitOfWork.GetRepositoryInstance<POS_DayMast>()
-                    .GetAllRecordsIQueryable().Where(x => x.Store_No == storeNo.Trim() && x.Ds_PosNo == posNo)
+                    .GetListParameter(x => x.Store_No == storeNo.Trim() && x.Ds_PosNo == posNo)
                     .Max(x => (int?)x.Ds_InvoiceNo);
 
                 return (max ?? 0) + 1;
@@ -2745,9 +2373,18 @@ ORDER BY DT.Sno;";
 
         private int GetShiftNo(string storeNo, short posNo)
         {
-            return db.Database.SqlQuery<int>(@"SELECT ISNULL(MAX(Ds_RecNo),0)+1
-                FROM dbo.POS_DaySummary WHERE Store_No=@Store AND Ds_PosNo=@Pos",
-                new SqlParameter("@Store", storeNo.Trim()), new SqlParameter("@Pos", posNo)).Single();
+            try
+            {
+                int? max = _unitOfWork.GetRepositoryInstance<POS_DayMast>()
+                    .GetListParameter(x => x.Store_No == storeNo.Trim() && x.Ds_PosNo == posNo)
+                    .Max(x => (int?)x.Ds_Shift);
+
+                return max ?? 1;
+            }
+            catch
+            {
+                return 1;
+            }
         }
 
         private void ReorderTempSno(string storeNo, short posNo)
@@ -2902,18 +2539,8 @@ ORDER BY DT.Sno;";
 
         protected override void Dispose(bool disposing)
         {
-            try
-            {
-                if (disposing)
-                {
-                    try { db.Dispose(); }
-                    finally { _unitOfWork.Dispose(); }
-                }
-            }
-            finally
-            {
-                base.Dispose(disposing);
-            }
+            if (disposing) db.Dispose();
+            base.Dispose(disposing);
         }
     }
 
@@ -2934,143 +2561,8 @@ ORDER BY DT.Sno;";
         public decimal? CostAvg { get; set; }
     }
 
-    [System.Web.Mvc.SessionState(System.Web.SessionState.SessionStateBehavior.ReadOnly)]
-    public class TouchProductImageController : Controller
-    {
-        [HttpGet]
-        public ActionResult Index(int id = 0)
-        {
-            Response.Cache.SetCacheability(System.Web.HttpCacheability.NoCache);
-            Response.Cache.SetNoStore();
-            Response.Headers["X-Content-Type-Options"] = "nosniff";
-
-            if (Session["UserName"] == null || !ModuleAccess.Has(HttpContext, PosModule.TouchPos))
-                return new HttpStatusCodeResult(403);
-            if (id <= 0) return HttpNotFound();
-
-            var storeNo = Convert.ToString(Session["Storeno"] ?? Session["Store_No"] ?? Session["StoreNo"] ?? "1").Trim();
-            byte[] bytes;
-            using (var context = new POSDBMEntities())
-            {
-                bytes = context.Database.SqlQuery<byte[]>(@"
-                    SELECT I.ItemImage FROM dbo.POS_ITEM I
-                    WHERE I.id = @Id AND DATALENGTH(I.ItemImage) > 0
-                      AND EXISTS (
-                        SELECT 1 FROM dbo.POS_ItemPacking P
-                        " + StorePackingSql.Join + @"
-                        WHERE P.Product_No = I.Product_No
-                          AND ISNULL(P.BarCode, '') <> ''
-                          AND ISNULL(P.Product_No, '') <> ''
-                          AND ISNULL(I.Product_No, '') <> ''
-                          AND " + StorePackingSql.Available + @"
-                      )", new SqlParameter("@Id", id), StorePackingSql.StoreParameter(storeNo)).FirstOrDefault();
-            }
-
-            var contentType = GetImageContentType(bytes);
-            if (contentType == null) return HttpNotFound();
-            // Permission and store checks above must run even for cached thumbnails.
-            var thumbnail = GetThumbnail(bytes, contentType);
-            return thumbnail == null ? File(bytes, contentType) : File(thumbnail, "image/jpeg");
-        }
-
-        private static readonly System.Threading.SemaphoreSlim ThumbnailSlots =
-            new System.Threading.SemaphoreSlim(2, 2);
-
-        private static byte[] GetThumbnail(byte[] original, string contentType)
-        {
-            // Preserve transparent/animated and unsupported formats as supplied.
-            if (contentType != "image/jpeg" && contentType != "image/bmp") return null;
-            if (original.Length > 8 * 1024 * 1024 ||
-                (contentType == "image/jpeg" && original.Length <= 25 * 1024)) return null;
-
-            string key;
-            using (var sha = System.Security.Cryptography.SHA256.Create())
-                key = "TouchThumbnail:v1:" + Convert.ToBase64String(sha.ComputeHash(original));
-
-            var cache = System.Web.HttpRuntime.Cache;
-            var cached = cache[key] as byte[];
-            if (cached != null) return cached;
-
-            // Bound concurrent image decoding. Fall back rather than queue POS requests.
-            if (!ThumbnailSlots.Wait(0)) return null;
-            try
-            {
-                cached = cache[key] as byte[];
-                if (cached != null) return cached;
-                using (var input = new MemoryStream(original, false))
-                using (var source = System.Drawing.Image.FromStream(input, false, true))
-                {
-                    if (source.Width <= 0 || source.Height <= 0 ||
-                        (long)source.Width * source.Height > 12000000L) return null;
-                    // Preserve EXIF-oriented images rather than accidentally rotating them.
-                    if (source.PropertyIdList.Contains(0x0112))
-                    {
-                        var orientation = source.GetPropertyItem(0x0112).Value;
-                        if (orientation == null || orientation.Length < 2 ||
-                            BitConverter.ToUInt16(orientation, 0) != 1) return null;
-                    }
-                    double scale = Math.Min(1.0, Math.Min(240.0 / source.Width, 240.0 / source.Height));
-                    int width = Math.Max(1, (int)Math.Round(source.Width * scale));
-                    int height = Math.Max(1, (int)Math.Round(source.Height * scale));
-                    using (var bitmap = new System.Drawing.Bitmap(width, height,
-                        System.Drawing.Imaging.PixelFormat.Format24bppRgb))
-                    {
-                        using (var graphics = System.Drawing.Graphics.FromImage(bitmap))
-                        {
-                            graphics.Clear(System.Drawing.Color.White);
-                            graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
-                            graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
-                            graphics.DrawImage(source, 0, 0, width, height);
-                        }
-                        var codec = System.Drawing.Imaging.ImageCodecInfo.GetImageEncoders()
-                            .FirstOrDefault(x => x.MimeType == "image/jpeg");
-                        if (codec == null) return null;
-                        byte[] result = null;
-                        foreach (long quality in new long[] { 85, 78, 72 })
-                        {
-                            using (var output = new MemoryStream())
-                            using (var parameters = new System.Drawing.Imaging.EncoderParameters(1))
-                            {
-                                parameters.Param[0] = new System.Drawing.Imaging.EncoderParameter(
-                                    System.Drawing.Imaging.Encoder.Quality, quality);
-                                bitmap.Save(output, codec, parameters);
-                                result = output.ToArray();
-                            }
-                            if (result.Length <= 25 * 1024) break;
-                        }
-                        if (result == null || result.Length >= original.Length) return null;
-                        // ASP.NET cache is memory-pressure managed; expire unused thumbnails.
-                        cache.Insert(key, result, null, System.Web.Caching.Cache.NoAbsoluteExpiration,
-                            TimeSpan.FromMinutes(20), System.Web.Caching.CacheItemPriority.Low, null);
-                        return result;
-                    }
-                }
-            }
-            catch (ArgumentException) { return null; }
-            catch (System.Runtime.InteropServices.ExternalException) { return null; }
-            catch (NotSupportedException) { return null; }
-            finally { ThumbnailSlots.Release(); }
-        }
-
-        private static string GetImageContentType(byte[] bytes)
-        {
-            if (bytes == null || bytes.Length < 12) return null;
-            if (bytes[0] == 255 && bytes[1] == 216 && bytes[2] == 255) return "image/jpeg";
-            if (bytes[0] == 137 && bytes[1] == 80 && bytes[2] == 78 && bytes[3] == 71 &&
-                bytes[4] == 13 && bytes[5] == 10 && bytes[6] == 26 && bytes[7] == 10) return "image/png";
-            if (bytes[0] == 71 && bytes[1] == 73 && bytes[2] == 70 && bytes[3] == 56 &&
-                (bytes[4] == 55 || bytes[4] == 57) && bytes[5] == 97) return "image/gif";
-            if (bytes[0] == 82 && bytes[1] == 73 && bytes[2] == 70 && bytes[3] == 70 &&
-                bytes[8] == 87 && bytes[9] == 69 && bytes[10] == 66 && bytes[11] == 80) return "image/webp";
-            if (bytes[0] == 66 && bytes[1] == 77) return "image/bmp";
-            return null;
-        }
-    }
-
     public class TouchItemSearchViewModel
     {
-        public int ImageItemId { get; set; }
-        public bool HasItemImage { get; set; }
         public decimal Product_SalePrice { get; set; }
         public string BarCode { get; set; }
         public string Product_No { get; set; }
@@ -3091,7 +2583,6 @@ ORDER BY DT.Sno;";
     public class TouchPaymentRequest
     {
         public int PaymentTypeId { get; set; }
-        public int PosCreditCustomerId { get; set; }
         public int CustomerId { get; set; }
         public short Ds_PosNo { get; set; }
         public int Ds_InvoiceNo { get; set; }
@@ -3132,7 +2623,6 @@ ORDER BY DT.Sno;";
 
     public class TouchCustomerViewModel
     {
-        public int CustomerId { get; set; }
         public bool found { get; set; }
         public string Customerno { get; set; }
         public string Customername { get; set; }

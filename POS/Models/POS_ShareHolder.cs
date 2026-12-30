@@ -17,8 +17,6 @@ namespace POS.Models
         public int id { get; set; }
         public Nullable<int> Custno { get; set; }
         public Nullable<decimal> Purchaseamt { get; set; }
-        public decimal OpeningBalance { get; set; }
-        public Nullable<decimal> CreditLimit { get; set; }
         public string CustomerName { get; set; }
         public string MobileNo { get; set; }
     }

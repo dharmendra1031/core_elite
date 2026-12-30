@@ -129,47 +129,8 @@ namespace POS.Models
         public string NameAr { get; set; }
         public bool IsActive { get; set; }
     }
-    public class AccountingSettings
-    {
-        public string LegalForm { get; set; }
-        public string RegistrationNo { get; set; }
-        public string TaxIdentifier { get; set; }
-        public string ReportingBasis { get; set; } = "Unspecified";
-        public string ReportingLanguage { get; set; } = "Both";
-    }
-    public class AccountingRolePermission
-    {
-        public int RoleId { get; set; }
-        public string Name { get; set; }
-    }
-    public class AccountingPermissionDefinition
-    {
-        public string PermissionCode { get; set; }
-        public string ModuleName { get; set; }
-        public string ModuleNameAr { get; set; }
-        public string ActionName { get; set; }
-        public string ActionNameAr { get; set; }
-    }
-    public class PostingAccountMapping
-    {
-        public string PostingRole { get; set; }
-        public int AccountId { get; set; }
-    }
-
     public class AccountingPage
     {
-        public bool EditJournal { get; set; }
-        public string DraftVersion { get; set; }
-        public string VoucherSearch { get; set; }
-        public string VoucherFilter { get; set; }
-        public bool IsAdministrator { get; set; }
-        public HashSet<string> GrantedPermissions { get; set; } = new HashSet<string>(StringComparer.Ordinal);
-        public bool Can(string permission) { return IsAdministrator || GrantedPermissions.Contains(permission); }
-        public List<AccountingPermissionDefinition> PermissionDefinitions { get; set; }
-        public int? SelectedRoleId { get; set; }
-        public HashSet<string> SelectedRoleGrants { get; set; } = new HashSet<string>(StringComparer.Ordinal);
-        public AccountingSettings Settings { get; set; }
-        public List<AccountingRolePermission> RolePermissions { get; set; }
         public List<AccountingCurrency> Currencies { get; set; }
         public List<AccountingRate> Rates { get; set; }
         public List<AccountingCostCentre> CostCentres { get; set; }
@@ -179,9 +140,6 @@ namespace POS.Models
         public List<AccountingFinancialYear> FinancialYears { get; set; }
         public AccountingFinancialYear EditYear { get; set; }
         public List<ChartAccount> ChartAccounts { get; set; }
-        public bool SalesPostingEnabled { get; set; }
-        public Dictionary<string, int> PostingAccounts { get; set; }
-        public bool InventoryPostingSchemaInstalled { get; set; }
         public ChartAccount EditAccount { get; set; }
         public List<AccountingPeriod> Periods { get; set; }
         public List<LedgerAccount> Accounts { get; set; }

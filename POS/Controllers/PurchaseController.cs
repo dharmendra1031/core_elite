@@ -261,10 +261,6 @@ namespace POS.Controllers
                     });
                 }
 
-                var supplierCode = (model.SUPP_CODE ?? "").Trim();
-                if (db.POS_Suppliers.Any(x => x.SUPP_CODE == supplierCode && x.StoreCode != null && x.StoreCode != storeCode))
-                    return Json(new { success = false, message = "Select a supplier for this store." });
-
                 string storeName =
                     Convert.ToString(
                         selectedStore.Store_Name ?? ""
@@ -563,10 +559,9 @@ namespace POS.Controllers
         }
 
         [HttpGet]
-        public JsonResult GetSuppCode(string SuppCode, string storeCode = null)
+        public JsonResult GetSuppCode(string SuppCode)
         {
-            storeCode = PurchaseSupplierStore(storeCode);
-            var result = db.POS_Suppliers.FirstOrDefault(x => x.SUPP_CODE == SuppCode && (x.StoreCode == storeCode || x.StoreCode == null));
+            var result = db.POS_Suppliers.FirstOrDefault(x => x.SUPP_CODE == SuppCode);
             if (result == null)
                 return Json("NoRecord", JsonRequestBehavior.AllowGet);
             else
@@ -751,11 +746,9 @@ WHERE Doc_Type = 'Purchase'
             }
         }
         [HttpGet]
-        public JsonResult GetSupplierList(string storeCode = null)
+        public JsonResult GetSupplierList()
         {
-            storeCode = PurchaseSupplierStore(storeCode);
             var list = db.POS_Suppliers
-                         .Where(x => x.StoreCode == storeCode || x.StoreCode == null)
                          .Select(x => new
                          {
                              x.SUPP_CODE,
@@ -951,12 +944,6 @@ ORDER BY
             return (admin ? requestedStore ?? "" : Convert.ToString(Session["StoreCode"] ?? Session["Storeno"])).Trim();
         }
 
-        private string PurchaseSupplierStore(string requestedStore)
-        {
-            var store = PurchaseLookupStore(requestedStore);
-            return store.Length == 0 ? Convert.ToString(Session["StoreCode"] ?? Session["Storeno"]).Trim() : store;
-        }
-
         private ActionResult PurchasePackingSearch(string storeCode, string search)
         {
             storeCode = PurchaseLookupStore(storeCode);
@@ -984,7 +971,7 @@ ORDER BY P.Product_No, P.Id;",
         }
 
         [HttpGet]
-        public ActionResult SupplierSearch(string search, string storeCode = null)
+        public ActionResult SupplierSearch(string search)
 
         {
             string lang = GetSessionValue();
@@ -993,13 +980,13 @@ ORDER BY P.Product_No, P.Id;",
             string srch = string.IsNullOrWhiteSpace(search) ? "" : search.Trim();
 
             var result = db.Database.SqlQuery<SupplierViewModel>(@"SELECT  SUPP_CODE, SUPP_NAME, SUPP_NAME_ENG, Phone FROM POS_Suppliers
-          WHERE (StoreCode=@Store OR StoreCode IS NULL) AND (
+          WHERE (
                    SUPP_CODE LIKE '%' + @Search + '%'                
                  OR SUPP_NAME_ENG LIKE '%' + @Search + '%'
                  OR SUPP_NAME LIKE N'%' + @Search + '%'
                  OR Phone LIKE '%' + @Search + '%'
                 )",
-                new SqlParameter("@Search", srch), new SqlParameter("@Store", PurchaseSupplierStore(storeCode))
+                new SqlParameter("@Search", srch)
             ).ToList();
 
             return Json(result, JsonRequestBehavior.AllowGet);

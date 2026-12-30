@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Data.SqlClient;
 using System.Linq;
@@ -78,11 +78,8 @@ namespace POS.Services
             { "Group", PosModule.MasterFiles },
             { "Subgruop", PosModule.MasterFiles },
             { "Supplier", PosModule.MasterFiles },
-            { "Customer", PosModule.MasterFiles },
             { "ItemCreation", PosModule.MasterFiles },
             { "StoreItemPrices", PosModule.MasterFiles },
-            { "CurrentStock", PosModule.MasterFiles },
-            { "PriceChecker", PosModule.MasterFiles },
             { "Country", PosModule.MasterFiles },
             { "Inventory", PosModule.Inventory },
             { "InventoryModule", PosModule.Inventory },
@@ -90,7 +87,6 @@ namespace POS.Services
             { "PurchaseReturn", PosModule.Inventory },
             { "Report", PosModule.Reports },
             { "StockReport", PosModule.Reports },
-            { "CustomerStatement", PosModule.Reports },
             { "Accounts", PosModule.Accounts }
         };
 
@@ -104,14 +100,6 @@ namespace POS.Services
                 (controller == "HOME" && action == "SAVECOMP"))
             {
                 if (ModuleAccess.IsAdministrator(http)) return;
-            }
-            else if (controller == "DASHBOARD" && (action == "TOUCHXREADING" || action == "TOUCHZREADING"))
-            {
-                if (ModuleAccess.Has(http, PosModule.Reports)) return;
-            }
-            else if (controller == "CURRENTSTOCK" && action == "LOOKUP")
-            {
-                if (ModuleAccess.Has(http, PosModule.MasterFiles) || ModuleAccess.Has(http, PosModule.TouchPos)) return;
             }
             else if (controller == "DASHBOARD")
             {
