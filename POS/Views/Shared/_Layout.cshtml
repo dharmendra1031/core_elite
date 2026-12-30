@@ -44,7 +44,6 @@
     @*<link rel="stylesheet" href="https://fonts.googleapis.com/icon?family=Material+Icons">*@
     <link href="~/Content/MaterialIcon.css" rel="stylesheet" />
     <link href="~/Content/bootstrap-datepicker.min.css" rel="stylesheet" />
-    <link href="~/Content/bootstrap-datepicker.css" rel="stylesheet" />
     <link href="~/Content/report-datepicker.css" rel="stylesheet" />
     <title>@ViewBag.Title - @POS.Localization.Content.POS</title>
     @Styles.Render("~/Content/css")
@@ -218,6 +217,17 @@
                 }
         }
     </style>
+    <style>
+.pos-dd-popup { position:fixed; z-index:10990; box-sizing:border-box; padding:6px; background:#fff; color:#212529; border:1px solid #aab5c0; border-radius:5px; box-shadow:0 5px 18px rgba(0,0,0,.18); overflow:auto; font-size:.9rem; }
+.pos-dd-search { display:block; box-sizing:border-box; width:100%; min-width:0; padding:.4rem .5rem; margin:0 0 5px; border:1px solid #aab5c0; border-radius:4px; background:#fff; color:#212529; font:inherit; }
+.pos-dd-search:focus { outline:2px solid #80bdff; outline-offset:0; }
+.pos-dd-list { position:relative; overflow:auto; overscroll-behavior:contain; }
+.pos-dd-option,.pos-dd-empty { padding:.45rem .5rem; overflow-wrap:anywhere; }
+.pos-dd-option { cursor:pointer; border-radius:3px; }
+.pos-dd-option[aria-selected=true] { font-weight:600; }
+.pos-dd-option.is-highlighted { background:#e3efff; color:#123c75; }
+.pos-dd-empty { color:#6c757d; }
+    </style>
 </head>
 
 <body dir="@ViewBag.dir" class="@ViewBag.bClass">
@@ -295,6 +305,10 @@
                                     }
                                     <a class="dropdown-item" href="@Url.Action("Index", "SalesReturn")">@POS.Localization.Content.SalesReturn</a>
                                     <a class="dropdown-item" href="@Url.Action("Index", "InvoiceReprint")">@POS.Localization.Content.RePrintInvoice</a>
+                                    @if (POS.Services.ModuleAccess.Has(Context, POS.Services.PosModule.TouchPos))
+                                    {
+                                        <a class="dropdown-item" href="@Url.Action("CustomerPayments", "Sales")">@(isArabic ? "مدفوعات العملاء" : "Customer Payments")</a>
+                                    }
                                 </div>
                             </li>
                         }
@@ -308,8 +322,12 @@
                                     <a class="dropdown-item" href="@Url.Action("Index", "Group")">@POS.Localization.Content.AddGroup</a>
                                     <a class="dropdown-item" href="@Url.Action("Index", "Subgruop")">@POS.Localization.Content.AddSubgroup</a>
                                     <a class="dropdown-item" href="@Url.Action("Index", "Supplier")">@POS.Localization.Content.Supplier</a>
+                                    <a class="dropdown-item" href="@Url.Action("Index", "Customer")">@(isArabic ? "إضافة عميل" : "Add Customer")</a>
                                     <a class="dropdown-item" href="@Url.Action("Index", "ItemCreation")">@POS.Localization.Content.AddItem</a>
+                                    <a class="dropdown-item" href="@Url.Action("Bulk", "ItemCreation")">@(isArabic ? "رفع الأصناف من Excel" : "Bulk Item Creation")</a>
                                     <a class="dropdown-item" href="@Url.Action("Index", "StoreItemPrices")">@(isArabic ? "أسعار الأصناف حسب المخزن" : "Store Item Prices")</a>
+                                    <a class="dropdown-item" href="@Url.Action("Index", "CurrentStock")">@(isArabic ? "التحقق من المخزون الحالي" : "Check Current Stock")</a>
+                                    <a class="dropdown-item" href="@Url.Action("Index", "PriceChecker")">@(isArabic ? "الاستعلام عن الأسعار" : "Price Checker")</a>
                                     @{
                                         if (POS.Services.ModuleAccess.IsAdministrator(Context))
                                         {
@@ -371,8 +389,16 @@
                                 <a class="nav-link dropdown-toggle text-white" href="#" id="ReportsDropdown" role="button" data-toggle="dropdown" aria-expanded="false">@POS.Localization.Content.Reports</a>
                                 <div class="dropdown-menu m-0" aria-labelledby="ReportsDropdown">
                                     <a class="dropdown-item" href="@Url.Action("DayClosingReceipt", "Report")">@(isArabic ? "تقرير الإغلاق اليومي" : "Day Closing Report")</a>
+                                    @if (string.Equals(Convert.ToString(ViewContext.RouteData.Values["controller"]), "Sales", StringComparison.OrdinalIgnoreCase) &&
+                                         string.Equals(Convert.ToString(ViewContext.RouteData.Values["action"]), "TouchPOS", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        <a class="dropdown-item" href="#XReadingModal" data-toggle="modal" data-target="#XReadingModal">@(isArabic ? "قراءة X" : "X-Reading")</a>
+                                        <a class="dropdown-item" href="#ZReadingModal" data-toggle="modal" data-target="#ZReadingModal">@(isArabic ? "قراءة Z" : "Z-Reading")</a>
+                                        <a class="dropdown-item" href="#ZReprintModal" data-toggle="modal" data-target="#ZReprintModal">@(isArabic ? "إعادة طباعة Z" : "Reprint Z-Reading")</a>
+                                    }
                                     <a class="dropdown-item" href="@Url.Action("PaymentWiseReport", "Report")">@(isArabic ? "تقرير طرق الدفع" : "Payment Wise Report")</a>
                                     <a class="dropdown-item" href="@Url.Action("ItemSellingReport", "Report")">@(isArabic ? "تقرير مبيعات الأصناف" : "Item Selling Report")</a>
+                                    <a class="dropdown-item" href="@Url.Action("VegetableItemSellingReport", "Report")">@(isArabic ? "تقرير مبيعات أصناف الميزان" : "Vegetable item selling report")</a>
                                     <a class="dropdown-item" href="@Url.Action("ItemWisePurchaseReport", "Report")">@(isArabic ? "تقرير المشتريات حسب الصنف" : "Item wise Purchase Report")</a>
                                     <a class="dropdown-item" href="@Url.Action("ProfitReport", "Report")">@(isArabic ? "تقرير الأرباح" : "Profit Report")</a>
                                     <a class="dropdown-item" href="@Url.Action("PurchaseSaleReport", "Report")">
@@ -400,6 +426,10 @@
                                     <a class="dropdown-item d-none" href="@Url.Action("ScaleItemReport", "Report")">
                                         @POS.Localization.Content.ScaleItemReport
                                     </a>
+                                    <a class="dropdown-item" href="@Url.Action("PrintAllItemsList", "Report")" target="_blank" rel="noopener">
+                                        @(isArabic ? "طباعة قائمة جميع الأصناف" : "Print all Items List")
+                                    </a>
+                                    <a class="dropdown-item" href="@Url.Action("Index", "CustomerStatement")">@(isArabic ? "كشف حساب العميل" : "Customer Statement")</a>
                                     <a class="dropdown-item" href="@Url.Action("WholeStockReport", "Report")">
                                         Whole Stock Report
                                     </a>
@@ -483,10 +513,86 @@
 
                         <iframe id="PosManageFrame"
                                 title="POS Manage"
-                                src="@Url.Action("Index", "POSManage")"
-                                loading="eager"
+                                data-src="@Url.Action("Index", "POSManage")"
                                 style="width:100%; height:100%; border:0; display:block;"></iframe>
                     </div>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (POS.Services.ModuleAccess.Has(Context, POS.Services.PosModule.Reports))
+    {
+        <div class="modal fade" id="XReadingModal" tabindex="-1" role="dialog" aria-labelledby="XReadingModalTitle" aria-hidden="true" style="z-index:1070;">
+            <div class="modal-dialog modal-dialog-centered" role="document">
+                <div class="modal-content">
+                    <div class="modal-header text-white" style="background:#427b90;">
+                        <h5 class="modal-title" id="XReadingModalTitle">@(isArabic ? "قراءة X" : "X-Reading")</h5>
+                        <button type="button" class="close text-white" data-dismiss="modal" aria-label="@(isArabic ? "إغلاق" : "Close")"><span aria-hidden="true">&times;</span></button>
+                    </div>
+                    @using (Html.BeginForm("TouchXReading", "Dashboard", FormMethod.Post, new { id = "XReadingModalForm" }))
+                    {
+                        @Html.AntiForgeryToken()
+                        <div class="modal-body">
+                            <div id="XReadingModalError" class="alert alert-danger d-none" role="alert"></div>
+                            <label for="XReadingModalPassword">@(isArabic ? "كلمة مرور X" : "X password")</label>
+                            <input id="XReadingModalPassword" name="password" type="password" class="form-control" autocomplete="off" maxlength="100" required />
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-secondary" data-dismiss="modal">@(isArabic ? "إلغاء" : "Cancel")</button>
+                            <button type="submit" class="btn btn-success"><span class="material-icons" style="font-size:18px;vertical-align:middle;">print</span> @(isArabic ? "طباعة" : "Print X-Reading")</button>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+        <div class="modal fade" id="ZReadingModal" tabindex="-1" role="dialog" aria-labelledby="ZReadingModalTitle" aria-hidden="true" style="z-index:1070;">
+            <div class="modal-dialog modal-dialog-centered" role="document">
+                <div class="modal-content">
+                    <div class="modal-header text-white" style="background:#427b90;">
+                        <h5 class="modal-title" id="ZReadingModalTitle">@(isArabic ? "قراءة Z" : "Z-Reading")</h5>
+                        <button type="button" class="close text-white" data-dismiss="modal" aria-label="@(isArabic ? "إغلاق" : "Close")"><span aria-hidden="true">&times;</span></button>
+                    </div>
+                    @using (Html.BeginForm("TouchZReading", "Dashboard", FormMethod.Post, new { id = "ZReadingModalForm" }))
+                    {
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="shift" id="ZReadingShift" />
+                        <div class="modal-body">
+                            <p>@(isArabic ? "سيتم إغلاق الوردية الحالية بعد التأكيد." : "This will close the current shift and start the next shift.")</p>
+                            <div id="ZReadingModalError" class="alert alert-danger d-none" role="alert"></div>
+                            <label for="ZReadingModalPassword">@(isArabic ? "كلمة مرور Z" : "Z password")</label>
+                            <input id="ZReadingModalPassword" name="password" type="password" class="form-control" autocomplete="off" maxlength="100" required />
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-secondary" data-dismiss="modal">@(isArabic ? "إلغاء" : "Cancel")</button>
+                            <button type="submit" class="btn btn-success"><span class="material-icons" style="font-size:18px;vertical-align:middle;">print</span> @(isArabic ? "طباعة" : "Print Z-Reading")</button>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+        <div class="modal fade" id="ZReprintModal" tabindex="-1" role="dialog" aria-labelledby="ZReprintModalTitle" aria-hidden="true" style="z-index:1070;">
+            <div class="modal-dialog modal-dialog-centered" role="document">
+                <div class="modal-content">
+                    <div class="modal-header text-white" style="background:#427b90;">
+                        <h5 class="modal-title" id="ZReprintModalTitle">@(isArabic ? "إعادة طباعة Z" : "Reprint Z-Reading")</h5>
+                        <button type="button" class="close text-white" data-dismiss="modal" aria-label="@(isArabic ? "إغلاق" : "Close")"><span aria-hidden="true">&times;</span></button>
+                    </div>
+                    @using (Html.BeginForm("TouchZReading", "Dashboard", FormMethod.Post, new { id = "ZReprintModalForm" }))
+                    {
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="reprint" value="true" />
+                        <div class="modal-body">
+                            <label for="ZReprintShift">@(isArabic ? "رقم الوردية المغلقة" : "Closed shift number")</label><input type="number" min="1" step="1" required name="shift" id="ZReprintShift" class="form-control mb-2" />
+                            <div id="ZReprintModalError" class="alert alert-danger d-none" role="alert"></div>
+                            <label for="ZReprintModalPassword">@(isArabic ? "كلمة مرور Z" : "Z password")</label>
+                            <input id="ZReprintModalPassword" name="password" type="password" class="form-control" autocomplete="off" maxlength="100" required />
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-secondary" data-dismiss="modal">@(isArabic ? "إلغاء" : "Cancel")</button>
+                            <button type="submit" class="btn btn-success"><span class="material-icons" style="font-size:18px;vertical-align:middle;">print</span> @(isArabic ? "طباعة" : "Print Z-Reading")</button>
+                        </div>
+                    }
                 </div>
             </div>
         </div>
@@ -496,8 +602,174 @@
     @*@Scripts.Render("~/bundles/bootstrap")*@
     <script src="~/Scripts/bootstrap.bundle.min.js"></script>  <!-- bundle includes Popper -->
     <script src="@(Url.Content("~/CustomJs/InvoicePrintPreview.js") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/CustomJs/InvoicePrintPreview.js")).Ticks)"></script>
-    @RenderSection("scripts", required: false)
     <script src="~/Scripts/bootstrap-datepicker.js"></script>
+    <script>
+        (function () {
+            var modal = $('#XReadingModal');
+            if (!modal.length) return;
+            var form = $('#XReadingModalForm');
+            var password = $('#XReadingModalPassword');
+            var error = $('#XReadingModalError');
+            var busy = false;
+            var arabic = document.documentElement.lang === 'ar';
+            var genericError = arabic ? 'تعذرت طباعة التقرير. يرجى المحاولة مرة أخرى.' : 'X-Reading could not be printed. Please try again.';
+            function setBusy(value) {
+                busy = value;
+                form.find('button').prop('disabled', value);
+                modal.find('.close').prop('disabled', value);
+                password.prop('readonly', value);
+            }
+            function reset() { password.val(''); error.addClass('d-none').text(''); }
+            modal.on('show.bs.modal', reset);
+            modal.on('shown.bs.modal', function () { password.trigger('focus'); });
+            modal.on('hide.bs.modal', function (event) { if (busy) event.preventDefault(); });
+            modal.on('hidden.bs.modal', reset);
+            form.on('submit', function (event) {
+                event.preventDefault();
+                if (busy) return;
+                if (!window.InvoicePrintPreview || !window.InvoicePrintPreview.printBlob) {
+                    error.text(genericError).removeClass('d-none'); return;
+                }
+                var body = new FormData(this);
+                error.addClass('d-none').text('');
+                setBusy(true);
+                fetch(this.action, {
+                    method: 'POST', credentials: 'same-origin', body: body,
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' }
+                }).then(function (response) {
+                    var type = (response.headers.get('Content-Type') || '').toLowerCase();
+                    if (response.ok && type.indexOf('application/pdf') >= 0) return response.blob();
+                    if (type.indexOf('application/json') >= 0) {
+                        return response.json().then(function (data) { throw new Error((data && data.message) || genericError); });
+                    }
+                    throw new Error(genericError);
+                }).then(function (blob) {
+                    setBusy(false);
+                    modal.one('hidden.bs.modal', function () { window.InvoicePrintPreview.printBlob(blob); });
+                    modal.modal('hide');
+                }).catch(function (failure) {
+                    setBusy(false);
+                    error.text(failure.message || genericError).removeClass('d-none');
+                    password.val('').trigger('focus');
+                });
+            });
+        })();
+    </script>
+    <script>
+        (function () {
+            var modal = $('#ZReadingModal');
+            if (!modal.length) return;
+            var form = $('#ZReadingModalForm');
+            var password = $('#ZReadingModalPassword');
+            var error = $('#ZReadingModalError');
+            var busy = false;
+            var arabic = document.documentElement.lang === 'ar';
+            var genericError = arabic ? 'تعذرت طباعة التقرير. يرجى المحاولة مرة أخرى.' : 'Z-Reading response failed. Refresh the POS and check the shift before retrying; use Reprint if closed.';
+            function setBusy(value) {
+                busy = value;
+                form.find('button').prop('disabled', value);
+                modal.find('.close').prop('disabled', value);
+                password.prop('readonly', value);
+            }
+            function reset() { password.val(''); error.addClass('d-none').text(''); }
+            modal.on('show.bs.modal', function () { reset(); $('#ZReadingShift').val($('#shift').text().trim()); });
+            modal.on('shown.bs.modal', function () { password.trigger('focus'); });
+            modal.on('hide.bs.modal', function (event) { if (busy) event.preventDefault(); });
+            modal.on('hidden.bs.modal', reset);
+            form.on('submit', function (event) {
+                event.preventDefault();
+                if (busy) return;
+                if (Number($('#saleItemCount').text()) > 0) {
+                    error.text(arabic ? 'أكمل الفاتورة الحالية أولاً.' : 'Complete or clear the current invoice before closing the shift.').removeClass('d-none'); return;
+                }
+                if (!window.InvoicePrintPreview || !window.InvoicePrintPreview.printBlob) {
+                    error.text(genericError).removeClass('d-none'); return;
+                }
+                var body = new FormData(this);
+                error.addClass('d-none').text('');
+                setBusy(true);
+                fetch(this.action, {
+                    method: 'POST', credentials: 'same-origin', body: body,
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' }
+                }).then(function (response) {
+                    var type = (response.headers.get('Content-Type') || '').toLowerCase();
+                    if (response.ok && type.indexOf('application/pdf') >= 0) {
+                        var closed = Number(response.headers.get('X-Closed-Shift'));
+                        if (closed > 0) $('#shift, #shiftNoText').text(closed + 1);
+                        return response.blob();
+                    }
+                    if (type.indexOf('application/json') >= 0) {
+                        return response.json().then(function (data) { throw new Error((data && data.message) || genericError); });
+                    }
+                    throw new Error(genericError);
+                }).then(function (blob) {
+                    setBusy(false);
+                    $.getJSON('@Url.Action("GetTouchInfo", "Sales")', function (res) {
+                        if (res && res.shiftNo) $('#shift, #shiftNoText').text(res.shiftNo);
+                    });
+                    modal.one('hidden.bs.modal', function () { window.InvoicePrintPreview.printBlob(blob); });
+                    modal.modal('hide');
+                }).catch(function (failure) {
+                    setBusy(false);
+                    error.text(failure.message || genericError).removeClass('d-none');
+                    password.val('').trigger('focus');
+                });
+            });
+        })();
+    </script>
+    <script>
+        (function () {
+            var modal = $('#ZReprintModal');
+            if (!modal.length) return;
+            var form = $('#ZReprintModalForm');
+            var password = $('#ZReprintModalPassword');
+            var error = $('#ZReprintModalError');
+            var busy = false;
+            var arabic = document.documentElement.lang === 'ar';
+            var genericError = arabic ? 'تعذرت طباعة التقرير. يرجى المحاولة مرة أخرى.' : 'Z-Reading could not be printed. Please try again.';
+            function setBusy(value) {
+                busy = value;
+                form.find('button').prop('disabled', value);
+                modal.find('.close').prop('disabled', value);
+                password.prop('readonly', value);
+            }
+            function reset() { password.val(''); error.addClass('d-none').text(''); }
+            modal.on('show.bs.modal', function () { reset(); $('#ZReprintShift').val(Math.max(1, Number($('#shift').text().trim()) - 1)); });
+            modal.on('shown.bs.modal', function () { password.trigger('focus'); });
+            modal.on('hide.bs.modal', function (event) { if (busy) event.preventDefault(); });
+            modal.on('hidden.bs.modal', reset);
+            form.on('submit', function (event) {
+                event.preventDefault();
+                if (busy) return;
+                if (!window.InvoicePrintPreview || !window.InvoicePrintPreview.printBlob) {
+                    error.text(genericError).removeClass('d-none'); return;
+                }
+                var body = new FormData(this);
+                error.addClass('d-none').text('');
+                setBusy(true);
+                fetch(this.action, {
+                    method: 'POST', credentials: 'same-origin', body: body,
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' }
+                }).then(function (response) {
+                    var type = (response.headers.get('Content-Type') || '').toLowerCase();
+                    if (response.ok && type.indexOf('application/pdf') >= 0) return response.blob();
+                    if (type.indexOf('application/json') >= 0) {
+                        return response.json().then(function (data) { throw new Error((data && data.message) || genericError); });
+                    }
+                    throw new Error(genericError);
+                }).then(function (blob) {
+                    setBusy(false);
+                    modal.one('hidden.bs.modal', function () { window.InvoicePrintPreview.printBlob(blob); });
+                    modal.modal('hide');
+                }).catch(function (failure) {
+                    setBusy(false);
+                    error.text(failure.message || genericError).removeClass('d-none');
+                    password.val('').trigger('focus');
+                });
+            });
+        })();
+    </script>
+    @RenderSection("scripts", required: false)
     <script>
         $('[data-pos-date]').each(function () {
             var input = $(this);
@@ -511,10 +783,49 @@
                 orientation: 'bottom auto',
                 showOnFocus: !this.form || !this.form.hasAttribute('data-enter-flow')
             });
-            input.data('datepicker').picker.addClass('pos-report-calendar pos-form-calendar');
+            var calendar = input.data('datepicker');
+            calendar.picker.addClass('pos-report-calendar pos-form-calendar');
+            var content = this.closest('#accountsWorkspace .accounts-content');
+            if (content) {
+                var field = this;
+                calendar.place = function () {
+                    var rect = field.getBoundingClientRect();
+                    var bounds = content.getBoundingClientRect();
+                    var viewport = document.documentElement;
+                    var width = this.picker.outerWidth();
+                    var height = this.picker.outerHeight();
+                    var gap = 8;
+                    var below = viewport.clientHeight - rect.bottom;
+                    var above = rect.top - Math.max(0, bounds.top);
+                    var openAbove = below < height + gap && above > below;
+                    var alignRight = rect.left + width + gap > viewport.clientWidth;
+                    var left = alignRight ? rect.right - width : rect.left;
+                    this.picker
+                        .removeClass('datepicker-orient-top datepicker-orient-bottom datepicker-orient-left datepicker-orient-right')
+                        .addClass(openAbove ? 'datepicker-orient-bottom' : 'datepicker-orient-top')
+                        .addClass(alignRight ? 'datepicker-orient-right' : 'datepicker-orient-left')
+                        .css({
+                            position: 'fixed',
+                            marginTop: 0,
+                            top: openAbove ? rect.top - height - gap : rect.bottom + gap,
+                            left: Math.max(gap, Math.min(left, viewport.clientWidth - width - gap))
+                        });
+                    return this;
+                };
+                input.on('show', function () {
+                    calendar.place();
+                    content.addEventListener('scroll', closeCalendar);
+                }).on('hide', function () {
+                    content.removeEventListener('scroll', closeCalendar);
+                });
+                function closeCalendar() {
+                    input.datepicker('hide');
+                }
+            }
         }).on('click', function () {
             $(this).datepicker('show');
         }).on('show', function () {
+            if (this.closest('#accountsWorkspace .accounts-content')) return;
             var calendar = $(this).data('datepicker');
             var field = this.getBoundingClientRect();
             var header = document.querySelector('.navbar.header');
@@ -589,7 +900,12 @@
                     isAdminPosManage ? '616px' : '105px'
                 );
 
-                refreshPOSManageState();
+                var frame = document.getElementById('PosManageFrame');
+                if (frame && !frame.getAttribute('src')) {
+                    frame.setAttribute('src', frame.getAttribute('data-src'));
+                } else {
+                    refreshPOSManageState();
+                }
             });
 
             $('#PosManageFrame').on('load', function () {
@@ -637,6 +953,126 @@
                 this.setAttribute("autocomplete", "off");
             });
         }
+    </script>
+    <script>
+(function () {
+    'use strict';
+    var active = null, serial = 0;
+    function eligible(s) {
+        return s && s.tagName === 'SELECT' && !s.disabled && !s.multiple && s.size <= 1 &&
+            !s.matches('[data-no-dropdown-search],.select2-hidden-accessible,.chosen-select') &&
+            s.getClientRects().length && !s.closest('[inert]');
+    }
+    function ar(s) { return getComputedStyle(s).direction === 'rtl' || /^ar/i.test(document.documentElement.lang); }
+    function normalize(s) { return String(s || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f\u064b-\u065f\u0670]/g, ''); }
+    function close(focus) {
+        if (!active) return;
+        var a = active; active = null;
+        a.observer.disconnect();
+        a.popup.remove();
+        if (a.expanded === null) a.select.removeAttribute('aria-expanded'); else a.select.setAttribute('aria-expanded', a.expanded);
+        if (focus && eligible(a.select)) a.select.focus({preventScroll:true});
+    }
+    function position() {
+        if (!active) return;
+        var a = active, s = a.select;
+        if (!s.isConnected || !eligible(s)) { close(false); return; }
+        var r = s.getBoundingClientRect(), w = document.documentElement.clientWidth, h = document.documentElement.clientHeight;
+        if (r.bottom < 0 || r.top > h || r.right < 0 || r.left > w) { close(false); return; }
+        var width = Math.min(w - 12, Math.max(r.width, 210));
+        var below = h - r.bottom - 6, above = r.top - 6, up = below < 200 && above > below;
+        var space = Math.max(60, up ? above : below);
+        a.popup.style.width = width + 'px';
+        a.popup.style.left = Math.max(6, Math.min(w - width - 6, ar(s) ? r.right - width : r.left)) + 'px';
+        a.popup.style.maxHeight = space + 'px';
+        a.list.style.maxHeight = Math.max(25, Math.min(260, space - a.search.offsetHeight - 18)) + 'px';
+        a.popup.style.top = Math.max(6, up ? r.top - a.popup.offsetHeight - 3 : r.bottom + 3) + 'px';
+    }
+    function mark(a, index) {
+        if (!a.items.length) { a.index = -1; a.search.removeAttribute('aria-activedescendant'); return; }
+        a.index = Math.max(0, Math.min(index, a.items.length - 1));
+        a.items.forEach(function (item, i) { item.node.classList.toggle('is-highlighted', i === a.index); });
+        var node = a.items[a.index].node;
+        a.search.setAttribute('aria-activedescendant', node.id);
+        if (node.offsetTop < a.list.scrollTop) a.list.scrollTop = node.offsetTop;
+        else if (node.offsetTop + node.offsetHeight > a.list.scrollTop + a.list.clientHeight) a.list.scrollTop = node.offsetTop + node.offsetHeight - a.list.clientHeight;
+    }
+    function render(a) {
+        if (active !== a) return;
+        var q = normalize(a.search.value.trim()); a.list.textContent = ''; a.items = []; var selected = -1;
+        Array.prototype.forEach.call(a.select.options, function (o, i) {
+            var group = o.parentElement;
+            if (o.disabled || o.hidden || o.style.display === 'none' || (group.tagName === 'OPTGROUP' && (group.disabled || group.hidden || group.style.display === 'none'))) return;
+            var label = o.label || o.textContent || '';
+            if (q && normalize(label + ' ' + o.value).indexOf(q) === -1) return;
+            var node = document.createElement('div'); node.className = 'pos-dd-option';
+            node.id = a.id + '-option-' + i; node.setAttribute('role', 'option'); node.setAttribute('aria-selected', o.selected ? 'true' : 'false');
+            node.textContent = label || (a.rtl ? '— بدون اختيار —' : '— No selection —');
+            if (o.selected) selected = a.items.length;
+            a.items.push({option:o,node:node}); a.list.appendChild(node);
+            node.addEventListener('pointermove', function () { var idx = a.items.findIndex(function (x) { return x.node === node; }); if (idx >= 0 && idx !== a.index) mark(a, idx); });
+            node.addEventListener('click', function () { choose(a, o); });
+        });
+        if (!a.items.length) { var empty = document.createElement('div'); empty.className = 'pos-dd-empty'; empty.textContent = a.rtl ? 'لا توجد نتائج' : 'No results found'; a.list.appendChild(empty); }
+        a.list.scrollTop = 0; mark(a, selected >= 0 ? selected : 0); position();
+    }
+    function choose(a, option) {
+        if (active !== a || !eligible(a.select) || option.closest('select') !== a.select || option.disabled || option.hidden || option.style.display === 'none') { close(false); return; }
+        var s = a.select, old = s.selectedIndex; s.selectedIndex = option.index; close(true);
+        if (old !== s.selectedIndex) {
+            s.dispatchEvent(new Event('input', {bubbles:true}));
+            s.dispatchEvent(new Event('change', {bubbles:true}));
+        }
+    }
+    function open(s, initial) {
+        if (!eligible(s)) return;
+        if (active && active.select === s) return;
+        close(false); var rtl = ar(s), id = 'pos-dd-' + (++serial);
+        var popup = document.createElement('div'); popup.className = 'pos-dd-popup'; popup.dir = rtl ? 'rtl' : 'ltr';
+        var search = document.createElement('input'); search.type = 'search'; search.className = 'pos-dd-search'; search.autocomplete = 'off';
+        search.placeholder = rtl ? 'بحث...' : 'Search...'; search.setAttribute('aria-label', rtl ? 'بحث في القائمة' : 'Search dropdown');
+        search.setAttribute('role', 'combobox'); search.setAttribute('aria-autocomplete', 'list'); search.setAttribute('aria-expanded', 'true'); search.setAttribute('aria-controls', id);
+        var list = document.createElement('div'); list.id = id; list.className = 'pos-dd-list'; list.setAttribute('role', 'listbox');
+        popup.appendChild(search); popup.appendChild(list);
+        (s.closest('.modal.show') || document.body).appendChild(popup);
+        var a = {select:s,popup:popup,search:search,list:list,rtl:rtl,id:id,expanded:s.getAttribute('aria-expanded'),items:[],index:-1};
+        active = a; s.setAttribute('aria-expanded','true');
+        a.observer = new MutationObserver(function () { render(a); });
+        a.observer.observe(s, {childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['disabled','hidden','style','label','value','selected']});
+        search.value = initial || ''; render(a);
+        search.addEventListener('input', function () { render(a); });
+        search.addEventListener('keydown', function (e) {
+            if (e.isComposing) return;
+            if (e.key === 'Tab') { close(true); return; }
+            if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); return; }
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); mark(a,a.index+(e.key==='ArrowDown'?1:-1)); return; }
+            if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (a.items[a.index]) choose(a,a.items[a.index].option); }
+        });
+        // Keep page-level POS shortcut handlers from interpreting search keystrokes.
+        ['keydown','keyup','keypress'].forEach(function (type) { search.addEventListener(type,function(e){ if(e.key !== 'Tab') e.stopPropagation(); }); });
+        search.focus({preventScroll:true});
+    }
+    document.addEventListener('pointerdown', function (e) {
+        if (active && active.popup.contains(e.target)) return;
+        var s = e.target.closest && e.target.closest('select');
+        if (eligible(s) && e.button === 0) { e.preventDefault(); open(s); }
+        else close(false);
+    }, true);
+    document.addEventListener('click', function(e) {
+        var s = e.target.closest && e.target.closest('select');
+        if (eligible(s)) { e.preventDefault(); open(s); }
+    }, true);
+    document.addEventListener('keydown', function (e) {
+        var s = e.target; if (!eligible(s) || e.ctrlKey || e.metaKey || e.isComposing) return;
+        // Enter retains the project's existing enter-to-next navigation on a closed field.
+        if (e.key === ' ' || e.key === 'ArrowDown' || e.key === 'ArrowUp' || (e.key.length === 1 && !e.altKey)) {
+            e.preventDefault(); e.stopPropagation(); open(s, e.key.length === 1 && e.key !== ' ' ? e.key : '');
+        }
+    }, true);
+    document.addEventListener('focusin', function(e) { if (active && !active.popup.contains(e.target) && e.target !== active.select) close(false); });
+    window.addEventListener('resize', position);
+    document.addEventListener('scroll', function(e) { if (!active || !active.popup.contains(e.target)) position(); }, true);
+})();
     </script>
 </body>
 </html>

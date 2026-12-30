@@ -2467,7 +2467,11 @@ function PaymentClick() {
             BindInvoiceNo();
             $("#txtbarcode").focus();
         },
-        error: function () {
+        error: function (xhr) {
+            if (xhr.responseJSON && xhr.responseJSON.salesSetupRequired) {
+                swal("Sales posting setup required", xhr.responseJSON.message, "warning");
+                return;
+            }
             //  alert("Something Problem");
             swal({
                 title: "Something Problem",

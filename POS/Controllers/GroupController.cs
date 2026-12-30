@@ -1,6 +1,7 @@
 ﻿using POS.Models;
 using POS.Repository;
 using System;
+using System.Data.Entity;
 using System.Data.Entity.Core.Objects;
 using System.Globalization;
 using System.Linq;
@@ -78,7 +79,7 @@ namespace POS.Controllers
             setlang(lang);
             using (var contaxt = new POSDBMEntities())
             {
-                var data = contaxt.POS_GROUP.OrderByDescending(x => x.GROUP_CODE).ToList();
+                var data = contaxt.POS_GROUP.AsNoTracking().OrderByDescending(x => x.GROUP_CODE).ToList();
                 ViewData["result"] = data;
                 return View();
             }
@@ -169,6 +170,7 @@ namespace POS.Controllers
 
                             context.SaveChanges();
                             transaction.Commit();
+                            SalesController.InvalidateTouchCategoryLabels();
 
                             ViewBag.Message = (lang == "arb")
                                 ? "تم تحديث المجموعة بنجاح!"
@@ -211,6 +213,7 @@ namespace POS.Controllers
 
                             context.SaveChanges();
                             transaction.Commit();
+                            SalesController.InvalidateTouchCategoryLabels();
 
                             ViewBag.Message = (lang == "arb")
                                 ? "تم حفظ المجموعة بنجاح!"
@@ -511,6 +514,7 @@ namespace POS.Controllers
 
                     context.SaveChanges();
                     transaction.Commit();
+                    SalesController.InvalidateTouchCategoryLabels();
                 }
                 catch (Exception ex)
                 {
@@ -555,7 +559,7 @@ namespace POS.Controllers
         public ActionResult GetGroup(int Groupcode)
         {
 
-            var result = _unitOfWork.GetRepositoryInstance<POS_GROUP>().GetListParameter(x => x.GROUP_CODE == Groupcode).FirstOrDefault();
+            var result = _unitOfWork.GetRepositoryInstance<POS_GROUP>().GetAllRecordsIQueryable().AsNoTracking().FirstOrDefault(x => x.GROUP_CODE == Groupcode);
             if (result != null)
             {
                 return Json(result, JsonRequestBehavior.AllowGet);
@@ -570,7 +574,7 @@ namespace POS.Controllers
         public ActionResult GcodeSearch(string GcodeSearch)
         {
 
-            var list = _unitOfWork.GetRepositoryInstance<POS_GROUP>().GetListParameter(x => x.GROUP_NAME_Arb.Contains(EntityFunctions.AsUnicode(GcodeSearch)) || x.GROUP_NAME_ENG.Contains(GcodeSearch) || x.GROUP_CODE.ToString().Contains(GcodeSearch)).OrderByDescending(x => x.GROUP_CODE).ToList();
+            var list = _unitOfWork.GetRepositoryInstance<POS_GROUP>().GetAllRecordsIQueryable().AsNoTracking().Where(x => x.GROUP_NAME_Arb.Contains(EntityFunctions.AsUnicode(GcodeSearch)) || x.GROUP_NAME_ENG.Contains(GcodeSearch) || x.GROUP_CODE.ToString().Contains(GcodeSearch)).OrderByDescending(x => x.GROUP_CODE).ToList();
 
             ViewData["result"] = list;
             return PartialView("_GroupPartial", list);

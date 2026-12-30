@@ -55,7 +55,7 @@ namespace POS.Controllers {
            (minimum.HasValue&&Math.Abs(minimum.Value)>999999999999999.999m)||(maximum.HasValue&&Math.Abs(maximum.Value)>999999999999999.999m)||
            (minimum.HasValue&&Math.Round(minimum.Value,3)!=minimum.Value)||(maximum.HasValue&&Math.Round(maximum.Value,3)!=maximum.Value))model.Error="Enter valid amounts with up to 3 decimal places; minimum must not exceed maximum.";
    else if(model.Pos<0||model.Pos>short.MaxValue||!model.Stores.Any(x=>x.Value.Trim()==model.Store))model.Error="Select a valid store/POS.";
-   else if(!new[]{"","CASH","KNET","SPLIT","LINK","VISA","MASTERCARD","AMEX","COUPON"}.Contains(model.PaymentMode))model.Error="Select a valid payment mode.";
+   else if(!new[]{"","CASH","KNET","SPLIT","LINK","CREDIT","VISA","MASTERCARD","AMEX","COUPON"}.Contains(model.PaymentMode))model.Error="Select a valid payment mode.";
    model.Approved=Approved(scope,scope.Ask||PasswordPos(scope,model.Store,model.Pos)>0);
    if(model.Approved&&model.Error==null) {
     try {
@@ -101,11 +101,15 @@ namespace POS.Controllers {
       new SqlParameter("@PosNo",header.Ds_PosNo.Value),new SqlParameter("@InvoiceNo",header.Ds_InvoiceNo.Value)).ToList();
     if(rows.Count==0)return HttpNotFound("Invoice details or company setup not found.");
     foreach(var row in rows){DateTime date;if(DateTime.TryParseExact((row.Ds_Date??"").Trim(),new[]{"yyyy-MM-dd","dd-MM-yyyy","dd/MM/yyyy","yyyy-MM-dd HH:mm:ss"},CultureInfo.InvariantCulture,DateTimeStyles.None,out date))row.Ds_Date=date.ToString("dd-MM-yyyy");}
+    if(string.Equals(header.Ds_PayMode,"CREDIT",StringComparison.OrdinalIgnoreCase))
+      foreach(var row in rows) row.Ds_Cust=header.Ds_CustName;
     PrintInvoice.PrepareDiscountPrint(rows);
     byte[] pdf;
     using(var report=new LocalReport()) {
      report.ReportPath=Server.MapPath("~/Reports/InvoiceFashionReceipt80mm.rdlc");report.DataSources.Add(new ReportDataSource("DataSet1",rows));
-     report.SetParameters(new ReportParameter("ReportParameter1","RePrint"));POS.Services.ProfessionalReportHeader.Apply(report,Session);pdf=report.Render("PDF");
+     report.SetParameters(new ReportParameter("ReportParameter1","RePrint"));
+     SalesController.ApplyReceiptCustomerDue(report,db,header.Store_No,header.Ds_PosNo,header.Ds_InvoiceNo,Convert.ToString(Session["lang"]));
+     POS.Services.ProfessionalReportHeader.Apply(report,Session);pdf=report.Render("PDF");
     }
     using(var output=new MemoryStream()){
      using(var reader=new PdfReader(pdf))using(var stamper=new PdfStamper(reader,output)){
@@ -133,7 +137,7 @@ namespace POS.Controllers {
     WHEN ISNULL(M.Ds_Cash,0)<>0 THEN N'CASH' ELSE UPPER(LTRIM(RTRIM(ISNULL(M.Ds_PayMode,N'')))) END PaymentMode) P
    WHERE M.Ds_InvoiceNo IS NOT NULL AND M.Ds_PosNo>0 AND LTRIM(RTRIM(M.Store_No))=@Store AND (@Pos=0 OR M.Ds_PosNo=@Pos) AND (@Admin=1 OR M.Ds_Cashier=@User)
     AND D.InvoiceDate>=@From AND D.InvoiceDate<@Until AND (@Min IS NULL OR M.Ds_Amount>=@Min) AND (@Max IS NULL OR M.Ds_Amount<=@Max) AND (@Mode=N'' OR P.PaymentMode=@Mode)";
-  private const string ReceiptSql=@"SELECT DM.Ds_InvoiceNo, DM.Ds_Date, DM.Ds_DateNo, DM.Ds_Time, DM.Ds_CustCode, DM.Ds_Amount, DM.DeliveryCharges, DM.Ds_Cashier, DM.Ds_PayMode, DM.Ds_PayAmt, DM.Ds_Change, DM.Ds_CustBalance, DM.Ds_Shift, DM.Ds_Cancel, DM.Ds_ZFlag, DM.Ds_ZNo, DM.Transfer_State, DM.Store_No, DM.Ds_Cash, DM.Ds_Knet, DM.Ds_Link, DM.Ds_Visa, DM.Ds_Master, DM.Ds_AmEx, DM.Ds_Coupon, DM.Ds_RetAmt,   DM.Ds_CostAmount, AP.CompanyName, AP.CompanyNameArb, AP.BranchNameArb, AP.AddressArb1, DT.Ds_Rate, DT.Ds_Qty, DT.Ds_BarCode, DT.Ds_ProdID, DT.Ds_Pname, COALESCE(NULLIF(LTRIM(RTRIM(DT.Ds_PnameEng)),N''),NULLIF(LTRIM(RTRIM(ReceiptItem.Product_NameEng)),N''),N'') AS Ds_PnameEng, DT.SUPP_CODE, DT.Group_code, DT.Ds_Total, DT.ItemDiscountMode, DT.ItemDiscountValue, DT.ItemDiscountAmount, AP.Image1, AP.Image2, AP.Whatsapp_no, AP.Phone, AP.Email, ASTUP.InvMes1, ASTUP.InvMes2, DM.DiscAmt FROM POS_DayMast DM INNER JOIN POS_DayTran DT ON DM.Ds_PosNo = DT.Ds_PosNo AND DM.Ds_InvoiceNo = DT.Ds_InvoiceNo AND DM.Store_No = DT.Store_No INNER JOIN POS_AppCompany AP ON DM.Store_No = AP.Store_Code AND DM.Ds_PosNo = Ap.PosNo INNER JOIN POS_AppSetup ASTUP ON DM.Store_No = ASTUP.store_code AND DM.Ds_PosNo = ASTUP.PosNo OUTER APPLY (SELECT TOP (1) I.Product_NameEng FROM dbo.POS_ITEM I WHERE I.Product_No=DT.Ds_ProdID ORDER BY I.id) ReceiptItem WHERE DM.id=@HeaderId AND DM.STORE_NO=@StoreNo AND DM.Ds_PosNo=@PosNo AND DM.Ds_InvoiceNo=@InvoiceNo ORDER BY DT.Sno";
+  internal const string ReceiptSql=@"SELECT DM.Ds_InvoiceNo, DM.Ds_Date, DM.Ds_DateNo, DM.Ds_Time, DM.Ds_CustCode, DM.Ds_Amount, DM.DeliveryCharges, DM.Ds_Cashier, DM.Ds_PayMode, DM.Ds_PayAmt, DM.Ds_Change, DM.Ds_CustBalance, DM.Ds_Shift, DM.Ds_Cancel, DM.Ds_ZFlag, DM.Ds_ZNo, DM.Transfer_State, DM.Store_No, DM.Ds_Cash, DM.Ds_Knet, DM.Ds_Link, DM.Ds_Visa, DM.Ds_Master, DM.Ds_AmEx, DM.Ds_Coupon, DM.Ds_RetAmt,   DM.Ds_CostAmount, AP.CompanyName, AP.CompanyNameArb, AP.BranchNameArb, AP.AddressArb1, DT.Ds_Rate, DT.Ds_Qty, DT.Ds_BarCode, DT.Ds_ProdID, DT.Ds_Pname, COALESCE(NULLIF(LTRIM(RTRIM(DT.Ds_PnameEng)),N''),NULLIF(LTRIM(RTRIM(ReceiptItem.Product_NameEng)),N''),N'') AS Ds_PnameEng, DT.SUPP_CODE, DT.Group_code, DT.Ds_Total, DT.ItemDiscountMode, DT.ItemDiscountValue, DT.ItemDiscountAmount, AP.Image1, AP.Image2, AP.Whatsapp_no, AP.Phone, AP.Email, ASTUP.InvMes1, ASTUP.InvMes2, DM.DiscAmt FROM POS_DayMast DM INNER JOIN POS_DayTran DT ON DM.Ds_PosNo = DT.Ds_PosNo AND DM.Ds_InvoiceNo = DT.Ds_InvoiceNo AND DM.Store_No = DT.Store_No INNER JOIN POS_AppCompany AP ON DM.Store_No = AP.Store_Code AND DM.Ds_PosNo = Ap.PosNo INNER JOIN POS_AppSetup ASTUP ON DM.Store_No = ASTUP.store_code AND DM.Ds_PosNo = ASTUP.PosNo OUTER APPLY (SELECT TOP (1) I.Product_NameEng FROM dbo.POS_ITEM I WHERE I.Product_No=DT.Ds_ProdID ORDER BY I.id) ReceiptItem WHERE DM.id=@HeaderId AND DM.STORE_NO=@StoreNo AND DM.Ds_PosNo=@PosNo AND DM.Ds_InvoiceNo=@InvoiceNo ORDER BY DT.Sno";
   protected override void Dispose(bool disposing){if(disposing)db.Dispose();base.Dispose(disposing);}
  }
 }

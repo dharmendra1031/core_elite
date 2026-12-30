@@ -295,7 +295,7 @@
             clearMessages();
             selectedRow = null;
 
-            $('#txtYear').val($('#hdnFinancialYear').val());
+            $('#txtYear').val('');
             $('#txtTransDate,#txtReferenceDate').val($('#hdnToday').val());
             $('#txtTransNo,#txtSupplierCode,#txtSupplierName,#txtReferenceNo,#txtDescription,#txtRemarks,#txtStatus').val('');
             $('#txtItemSupplier').val('');
@@ -579,7 +579,8 @@
 
             supplierSearchRequest = $.get(url('urlSearchDamageSuppliers'), {
                 code: $.trim($('#txtSupplierSearchCode').val()),
-                name: $.trim($('#txtSupplierSearchName').val())
+                name: $.trim($('#txtSupplierSearchName').val()),
+                fromStoreCode: $('#txtStoreCode').val()
             }).done(function (response) {
                 if (pick(response, 'success', 'Success') !== true) {
                     $('#tblSupplierSearch tbody').html(
@@ -723,7 +724,7 @@
             supplierResolveCode = code;
             $('#txtSupplierCode').data('resolving', true);
 
-            supplierResolveRequest = $.get(url('urlResolveDamageSupplier'), { code: code })
+            supplierResolveRequest = $.get(url('urlResolveDamageSupplier'), { code: code, fromStoreCode: $('#txtStoreCode').val() })
                 .done(function (response) {
                     if ($.trim($('#txtSupplierCode').val()).toLowerCase() !== supplierResolveCode.toLowerCase()) return;
 
@@ -1146,7 +1147,6 @@
                 VoucherNo: mode === 'EDIT' ? currentEditVoucherNo() : null,
                 VoucherType: 'DAMAGE',
                 VoucherDate: $('#txtTransDate').val(),
-                FinancialYear: $('#txtYear').val(),
                 FromStoreCode: $('#txtStoreCode').val(),
                 SupplierCode: $('#txtSupplierCode').val(),
                 SupplierName: $('#txtSupplierName').val(),
@@ -1238,7 +1238,7 @@
                 var storeCode = $.trim(pick(voucher, 'FromStoreCode', 'fromStoreCode'));
                 $('#txtTransNo').val(pick(voucher, 'VoucherNo', 'voucherNo'));
                 $('#txtTransDate').val(formatDate(pick(voucher, 'VoucherDate', 'voucherDate')));
-                $('#txtYear').val(pick(voucher, 'FinancialYear', 'financialYear') || $('#hdnFinancialYear').val());
+                $('#txtYear').val(pick(voucher, 'FinancialYear', 'financialYear') || '');
                 $('#txtStoreCode').val(storeCode).data('resolved-store-code', storeCode);
                 $('#txtStoreName').val(pick(voucher, 'FromStoreName', 'fromStoreName'));
                 var loadedSupplierCode = $.trim(pick(voucher, 'SupplierCode', 'supplierCode'));

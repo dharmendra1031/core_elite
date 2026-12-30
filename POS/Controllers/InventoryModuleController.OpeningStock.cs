@@ -207,6 +207,25 @@ THROW 57201,'This opening stock data has already been imported for the selected 
                 return XDocument.Load(reader);
         }
 
+        private static bool TryReadOpeningAmount(string text, bool excelNumber, out decimal value)
+        {
+            var style = NumberStyles.AllowDecimalPoint;
+            if (excelNumber) style |= NumberStyles.AllowExponent;
+            if (!decimal.TryParse(text, style, OpeningCulture, out value)) return false;
+
+            decimal rounded = decimal.Round(value, 3);
+            if (!excelNumber) return value == rounded;
+
+            // Excel stores numeric cells as doubles. Accept only the same double
+            // representation as the three-decimal value, including exponent notation.
+            if (!double.TryParse(text, style, OpeningCulture, out var stored) ||
+                stored != double.Parse(rounded.ToString("0.000", OpeningCulture), OpeningCulture))
+                return false;
+
+            value = rounded;
+            return true;
+        }
+
         private static void ReadOpeningWorkbook(Stream stream, OpeningStockPage page)
         {
             XNamespace n = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
@@ -221,6 +240,7 @@ THROW 57201,'This opening stock data has already been imported for the selected 
                 foreach (var row in rows)
                 {
                     var cells = new Dictionary<string, string>();
+                    var numericCells = new HashSet<string>();
                     foreach (var c in row.Elements(n + "c"))
                     {
                         string column = new string(((string)c.Attribute("r") ?? "").TakeWhile(char.IsLetter).ToArray());
@@ -232,6 +252,8 @@ THROW 57201,'This opening stock data has already been imported for the selected 
                         else if (type == "inlineStr") value = string.Concat(c.Descendants(n + "t").Select(x => x.Value));
                         if (header && column == "A" && value != "" && type != "s" && type != "inlineStr" && type != "str") throw new InvalidOperationException("Barcode cells must be Text to preserve leading zeros.");
                         cells[column] = value.Trim();
+                        if ((column == "C" || column == "D") && (type == null || type == "n"))
+                            numericCells.Add(column);
                     }
                     Func<string, string> get = k => cells.ContainsKey(k) ? cells[k] : "";
                     if (cells.Values.All(string.IsNullOrWhiteSpace)) continue;
@@ -242,8 +264,8 @@ THROW 57201,'This opening stock data has already been imported for the selected 
                     }
                     int uom; decimal qty, cost; int number = (int?)row.Attribute("r") ?? 0;
                     if (get("A").Length == 0 || get("A").Length > 50 || !int.TryParse(get("B"), NumberStyles.None, OpeningCulture, out uom) || uom <= 0 ||
-                        !decimal.TryParse(get("C"), NumberStyles.AllowDecimalPoint, OpeningCulture, out qty) || qty <= 0 || qty > 999999999m || decimal.Round(qty, 3) != qty ||
-                        !decimal.TryParse(get("D"), NumberStyles.AllowDecimalPoint, OpeningCulture, out cost) || cost < 0 || cost > 999999999m || decimal.Round(cost, 3) != cost)
+                        !TryReadOpeningAmount(get("C"), numericCells.Contains("C"), out qty) || qty <= 0 || qty > 999999999m ||
+                        !TryReadOpeningAmount(get("D"), numericCells.Contains("D"), out cost) || cost < 0 || cost > 999999999m)
                     { page.Errors.Add("Row " + number + ": enter Barcode, positive UOM_ID/Quantity, and non-negative UnitCost; maximum 3 decimal places."); continue; }
                     page.Lines.Add(new OpeningStockLine { Row = number, Barcode = get("A"), Uomid = uom, Quantity = qty, UnitCost = cost });
                 }

@@ -245,7 +245,7 @@ namespace POS.Controllers
                     return Json(new { success = false, message = LocalText(language, "Please select Supplier.", "الرجاء اختيار المورد.") });
 
                 var supplier = db.POS_Suppliers
-                    .Where(x => x.SUPP_CODE == supplierCode)
+                    .Where(x => x.SUPP_CODE == supplierCode && (x.StoreCode == storeCode || x.StoreCode == null))
                     .Select(x => new { x.SUPP_CODE, x.SUPP_NAME, x.SUPP_NAME_ENG })
                     .FirstOrDefault();
                 if (supplier == null)
@@ -260,14 +260,28 @@ namespace POS.Controllers
                         supplierName = Convert.ToString(supplier.SUPP_NAME ?? supplier.SUPP_NAME_ENG ?? supplierCode);
                 }
 
-                if (string.IsNullOrWhiteSpace(purchaseInvoiceNo))
+                bool supplierStockReturn = sourcePurchaseTransNo == -1;
+                if (!supplierStockReturn && string.IsNullOrWhiteSpace(purchaseInvoiceNo))
                     return Json(new { success = false, message = LocalText(language, "Purchase Invoice/Transaction No. is required.", "رقم فاتورة أو معاملة الشراء مطلوب.") });
 
-                if (sourcePurchaseTransNo <= 0)
+                if (!supplierStockReturn && sourcePurchaseTransNo <= 0)
                     return Json(new { success = false, message = LocalText(language, "Select a valid original Purchase transaction.", "اختر معاملة شراء أصلية صحيحة.") });
 
                 if (transType == "Edit" && (!model.Ds_TransNo.HasValue || model.Ds_TransNo.Value <= 0))
                     return Json(new { success = false, message = LocalText(language, "Return Transaction No. is required for edit.", "رقم معاملة المرتجع مطلوب للتعديل.") });
+
+                if (transType == "Edit")
+                {
+                    var savedMode = db.Database.SqlQuery<bool?>(@"
+SELECT SupplierStockReturn FROM dbo.POS_PurchaseHD
+WHERE Store_Code=@store AND Doc_Type=N'Purchase Return' AND Ds_TransNo=@number",
+                        new SqlParameter("@store", storeCode),
+                        new SqlParameter("@number", model.Ds_TransNo.Value)).SingleOrDefault();
+                    if (savedMode.HasValue && savedMode.Value != supplierStockReturn)
+                        return Json(new { success = false, message = LocalText(language,
+                            "The return mode cannot be changed after saving.",
+                            "لا يمكن تغيير طريقة المرتجع بعد الحفظ.") });
+                }
 
                 DateTime returnDate;
                 if (!TryParsePurchaseDate(model.Ds_Date, out returnDate))
@@ -308,7 +322,7 @@ namespace POS.Controllers
                 }
 
                 using (SqlConnection conn = new SqlConnection(connectionString))
-                using (SqlCommand cmd = new SqlCommand("dbo.SP_SavePurchaseReturn", conn))
+                using (SqlCommand cmd = new SqlCommand(supplierStockReturn ? "dbo.SP_SaveSupplierStockReturn" : "dbo.SP_SavePurchaseReturn", conn))
                 {
                     cmd.CommandType = CommandType.StoredProcedure;
                     cmd.CommandTimeout = 180;
@@ -318,7 +332,7 @@ namespace POS.Controllers
                     cmd.Parameters.Add("@TransType", SqlDbType.NVarChar, 10).Value = transType;
                     cmd.Parameters.Add("@Ds_TransNo", SqlDbType.Int).Value = model.Ds_TransNo.HasValue ? (object)model.Ds_TransNo.Value : DBNull.Value;
                     cmd.Parameters.Add("@Ds_InvoiceNo", SqlDbType.NVarChar, 20).Value = purchaseInvoiceNo;
-                    cmd.Parameters.Add("@SourcePurchaseTransNo", SqlDbType.Int).Value = sourcePurchaseTransNo;
+                    cmd.Parameters.Add("@SourcePurchaseTransNo", SqlDbType.Int).Value = supplierStockReturn ? 0 : sourcePurchaseTransNo;
                     cmd.Parameters.Add("@SUPP_CODE", SqlDbType.NVarChar, 50).Value = supplierCode;
                     cmd.Parameters.Add("@SUPP_NAME", SqlDbType.NVarChar, 200).Value = supplierName;
                     cmd.Parameters.Add("@InvType", SqlDbType.NVarChar, 20).Value = Convert.ToString(model.InvType ?? string.Empty).Trim();
@@ -369,7 +383,7 @@ namespace POS.Controllers
 
 
         [HttpGet]
-        public JsonResult GetSuppCode(string SuppCode)
+        public JsonResult GetSuppCode(string SuppCode, string storeCode = null)
         {
             if (Session["UserName"] == null)
                 return Json("NoRecord", JsonRequestBehavior.AllowGet);
@@ -378,7 +392,8 @@ namespace POS.Controllers
             if (supplierCode == "")
                 return Json("NoRecord", JsonRequestBehavior.AllowGet);
 
-            var result = db.POS_Suppliers.FirstOrDefault(x => x.SUPP_CODE == supplierCode);
+            storeCode = PurchaseReturnSupplierStore(storeCode);
+            var result = db.POS_Suppliers.FirstOrDefault(x => x.SUPP_CODE == supplierCode && (x.StoreCode == storeCode || x.StoreCode == null));
             return result == null
                 ? Json("NoRecord", JsonRequestBehavior.AllowGet)
                 : Json(result, JsonRequestBehavior.AllowGet);
@@ -398,6 +413,25 @@ namespace POS.Controllers
             }
 
             const string sql = @"
+WITH ReturnLines AS
+(
+    SELECT p.Sno,p.Ds_TransNo,p.Doc_Type,p.Store_Code,p.Ds_PreInvoiceNo,p.Product_CostPrice,p.Ds_Rate,
+           p.Ds_Total,p.TotalSale,p.Ds_BarCode,p.Ds_ProdID,p.group_code,p.Ds_RetQty,p.Ds_Qty,p.UOM_ID,p.costforCal,p.SUPP_CODE
+    FROM dbo.POS_Purchase p
+    JOIN dbo.POS_PurchaseHD h ON h.Store_Code=p.Store_Code AND h.Doc_Type=p.Doc_Type AND h.Ds_TransNo=p.Ds_TransNo
+    WHERE p.Store_Code=@StoreCode AND p.Doc_Type=N'Purchase Return' AND p.Ds_TransNo=TRY_CONVERT(int,@InvNo)
+      AND p.SUPP_CODE=@SuppCode AND h.SupplierStockReturn=0
+    UNION ALL
+    SELECT MIN(p.Sno),p.Ds_TransNo,p.Doc_Type,p.Store_Code,-1,
+           SUM(p.Ds_Total)/NULLIF(SUM(p.Ds_RetQty),0),SUM(p.TotalSale)/NULLIF(SUM(p.Ds_RetQty),0),
+           SUM(p.Ds_Total),SUM(p.TotalSale),p.Ds_BarCode,p.Ds_ProdID,MAX(p.group_code),
+           SUM(p.Ds_RetQty),SUM(p.Ds_Qty),p.UOM_ID,SUM(p.Ds_Total)/NULLIF(SUM(p.Ds_RetQty),0),p.SUPP_CODE
+    FROM dbo.POS_Purchase p
+    JOIN dbo.POS_PurchaseHD h ON h.Store_Code=p.Store_Code AND h.Doc_Type=p.Doc_Type AND h.Ds_TransNo=p.Ds_TransNo
+    WHERE p.Store_Code=@StoreCode AND p.Doc_Type=N'Purchase Return' AND p.Ds_TransNo=TRY_CONVERT(int,@InvNo)
+      AND p.SUPP_CODE=@SuppCode AND h.SupplierStockReturn=1
+    GROUP BY p.Ds_TransNo,p.Doc_Type,p.Store_Code,p.Ds_BarCode,p.Ds_ProdID,p.UOM_ID,p.SUPP_CODE
+)
 SELECT
     HD.InvType,
     HD.Ds_InvoiceNo,
@@ -430,13 +464,13 @@ SELECT
     I.Product_NameEng,
     CAST(ISNULL(P.Ds_RetQty,0) AS decimal(18,3)) AS Ds_RetQty,
     CAST(ISNULL(P.Ds_RetQty,0) AS decimal(18,3)) AS Freeqty,
-    CAST(ISNULL(SRC.PurchasedQty,0) - ISNULL(OTH.OtherReturnQty,0) AS decimal(18,3)) AS Ds_Qty,
+    CAST(CASE WHEN HD.SupplierStockReturn=1 THEN P.Ds_Qty ELSE ISNULL(SRC.PurchasedQty,0) - ISNULL(OTH.OtherReturnQty,0) END AS decimal(18,3)) AS Ds_Qty,
     P.UOM_ID,
     CASE WHEN @Language = 'arb' THEN U.UOM_AR ELSE U.UOM END AS UOM,
     P.costforCal,
     CAST(ISNULL(STK.StockQty,0) + ISNULL(P.Ds_RetQty,0) AS decimal(18,3)) AS StockQty
 FROM dbo.POS_PurchaseHD HD
-INNER JOIN dbo.POS_Purchase P
+INNER JOIN ReturnLines P
     ON HD.Ds_TransNo = P.Ds_TransNo
    AND HD.Doc_Type = P.Doc_Type
    AND HD.Store_Code = P.Store_Code
@@ -515,10 +549,19 @@ WHERE Doc_Type = N'Purchase Return'
             return Json(new { success = true, nextNo = nextNo }, JsonRequestBehavior.AllowGet);
         }
 
-        [HttpGet]
-        public JsonResult GetSupplierList()
+        private string PurchaseReturnSupplierStore(string requestedStore)
         {
+            string store, name, error;
+            return TryResolveStore(requestedStore, out store, out name, out error) ? store :
+                Convert.ToString(Session["StoreCode"] ?? Session["Storeno"]).Trim();
+        }
+
+        [HttpGet]
+        public JsonResult GetSupplierList(string storeCode = null)
+        {
+            storeCode = PurchaseReturnSupplierStore(storeCode);
             var list = db.POS_Suppliers
+                         .Where(x => x.StoreCode == storeCode || x.StoreCode == null)
                          .Select(x => new
                          {
                              x.SUPP_CODE,
@@ -533,7 +576,7 @@ WHERE Doc_Type = N'Purchase Return'
         }
 
         [HttpGet]
-        public ActionResult SupplierSearch(string search)
+        public ActionResult SupplierSearch(string search, string storeCode = null)
 
         {
             string lang = GetSessionValue();
@@ -543,14 +586,14 @@ WHERE Doc_Type = N'Purchase Return'
 
             var result = db.Database.SqlQuery<SupplierViewModel>(
         @"SELECT  SUPP_CODE, SUPP_NAME, SUPP_NAME_ENG, Phone FROM POS_Suppliers
-          WHERE (
+          WHERE (StoreCode=@Store OR StoreCode IS NULL) AND (
                    SUPP_CODE LIKE '%' + @Search + '%'                
                  OR SUPP_NAME_ENG LIKE '%' + @Search + '%'
                  OR SUPP_NAME LIKE N'%' + @Search + '%'
                  OR Phone LIKE '%' + @Search + '%'
                 )",
 
-        new SqlParameter("@Search", srch)
+        new SqlParameter("@Search", srch), new SqlParameter("@Store", PurchaseReturnSupplierStore(storeCode))
     ).ToList();
 
             return Json(result, JsonRequestBehavior.AllowGet);
@@ -564,6 +607,9 @@ WHERE Doc_Type = N'Purchase Return'
             string error;
             if (!TryResolveStore(storeCode, out effectiveStoreCode, out storeName, out error))
                 return Json(new { success = false, message = error }, JsonRequestBehavior.AllowGet);
+
+            if (sourceTransNo == -1)
+                return SupplierStockItems(effectiveStoreCode, suppcode, code, true, language);
 
             const string sql = @"
 WITH SourceHeader AS
@@ -681,6 +727,9 @@ WHERE (L.BarCode = @Code OR L.Product_No = @Code)
             if (!TryResolveStore(storeCode, out effectiveStoreCode, out storeName, out error))
                 return Json(new { success = false, message = error }, JsonRequestBehavior.AllowGet);
 
+            if (sourceTransNo == -1)
+                return SupplierStockItems(effectiveStoreCode, suppcode, null, false, language);
+
             const string query = @"
 WITH SourceHeader AS
 (
@@ -787,6 +836,9 @@ ORDER BY L.Product_No, L.Sno;";
                 return Json(new { success = false, message = error }, JsonRequestBehavior.AllowGet);
 
             string srch = string.IsNullOrWhiteSpace(search) ? string.Empty : search.Trim();
+            if (sourceTransNo == -1)
+                return SupplierStockItems(effectiveStoreCode, suppcode, srch, false, language);
+
             const string query = @"
 WITH SourceHeader AS
 (
@@ -885,6 +937,79 @@ ORDER BY L.Product_No, L.Sno;";
             return Json(result, JsonRequestBehavior.AllowGet);
         }
 
+
+        private JsonResult SupplierStockItems(string store, string supplier, string search, bool exact, string language)
+        {
+            const string sql = @"
+WITH Purchases AS
+(
+    SELECT p.Ds_TransNo, p.Ds_BarCode, p.UOM_ID, p.Ds_ProdID, MAX(p.group_code) AS GroupCode,
+           SUM(p.Ds_Qty) AS Qty, MAX(p.Product_CostPrice) AS Cost, MAX(p.Ds_Rate) AS Rate,
+           MAX(CONVERT(nvarchar(20),h.Ds_InvoiceNo)) AS InvoiceNo
+    FROM dbo.POS_Purchase p
+    JOIN dbo.POS_PurchaseHD h ON h.Store_Code=p.Store_Code AND h.Doc_Type=p.Doc_Type
+      AND h.Ds_TransNo=p.Ds_TransNo AND h.SUPP_CODE=p.SUPP_CODE
+    WHERE p.Store_Code=@store AND p.SUPP_CODE=@supplier AND p.Doc_Type=N'Purchase'
+      AND p.Ds_DateNo<=CONVERT(int,CONVERT(char(8),GETDATE(),112))
+      AND (@exact=0 OR p.Ds_BarCode=@search OR p.Ds_ProdID=@search)
+    GROUP BY p.Ds_TransNo,p.Ds_BarCode,p.UOM_ID,p.Ds_ProdID
+),
+Remaining AS
+(
+    SELECT p.*, p.Qty-ISNULL(r.Qty,0) AS Available
+    FROM Purchases p
+    OUTER APPLY (
+        SELECT SUM(r.Ds_RetQty) AS Qty FROM dbo.POS_Purchase r
+        WHERE r.Store_Code=@store AND r.SUPP_CODE=@supplier AND r.Doc_Type=N'Purchase Return'
+          AND r.Ds_BarCode=p.Ds_BarCode AND r.UOM_ID=p.UOM_ID
+          AND (r.Ds_PreInvoiceNo=p.Ds_TransNo OR (ISNULL(r.Ds_PreInvoiceNo,0)=0 AND r.Ds_InvoiceNo=p.InvoiceNo))
+    ) r
+),
+Items AS
+(
+    SELECT Ds_BarCode, UOM_ID, Ds_ProdID, MAX(GroupCode) AS GroupCode,
+           SUM(CASE WHEN Available>0 THEN Available ELSE 0 END) AS Qty,
+           SUM(CASE WHEN Available>0 THEN Available*ISNULL(Cost,0) ELSE 0 END) /
+               NULLIF(SUM(CASE WHEN Available>0 THEN Available ELSE 0 END),0) AS Cost,
+           SUM(CASE WHEN Available>0 THEN Available*ISNULL(Rate,0) ELSE 0 END) /
+               NULLIF(SUM(CASE WHEN Available>0 THEN Available ELSE 0 END),0) AS Rate
+    FROM Remaining WHERE UOM_ID>0
+    GROUP BY Ds_BarCode,UOM_ID,Ds_ProdID
+)
+SELECT TOP (200) p.Ds_BarCode AS BarCode, p.Ds_ProdID AS Product_No, p.GroupCode AS GROUP_CODE,
+       i.Product_NameEng,i.Product_NameArb,p.UOM_ID,
+       CASE WHEN @lang='arb' THEN u.UOM_AR ELSE u.UOM END AS UOM,
+       CAST(COALESCE(p.Cost,latest.Product_CostPrice,0) AS decimal(18,3)) AS Product_CostPrice,
+       CAST(COALESCE(p.Rate,latest.Ds_Rate,0) AS decimal(18,3)) AS Product_SalePrice,
+       CAST(q.Eligible AS decimal(18,3)) AS Ds_Qty, CAST(0 AS decimal(18,3)) AS preRetQty,
+       CAST(ISNULL(s.Qty,0) AS decimal(18,3)) AS StockQty
+FROM Items p
+JOIN dbo.POS_ITEM i ON i.Product_No=p.Ds_ProdID
+LEFT JOIN dbo.POS_UOM u ON u.UOM_ID=p.UOM_ID
+OUTER APPLY (
+    SELECT TOP (1) x.Product_CostPrice,x.Ds_Rate FROM dbo.POS_Purchase x
+    WHERE x.Store_Code=@store AND x.SUPP_CODE=@supplier AND x.Doc_Type=N'Purchase'
+      AND x.Ds_BarCode=p.Ds_BarCode AND x.UOM_ID=p.UOM_ID AND x.Ds_ProdID=p.Ds_ProdID
+      AND x.Ds_Qty>0 AND x.Product_CostPrice IS NOT NULL
+      AND x.Ds_DateNo<=CONVERT(int,CONVERT(char(8),GETDATE(),112))
+    ORDER BY x.Ds_DateNo DESC,x.Ds_TransNo DESC,x.ID DESC
+) latest
+CROSS APPLY dbo.SupplierReturnOpeningQuantity(@store,p.Ds_BarCode,p.UOM_ID,CONVERT(date,GETDATE()),NULL) o
+CROSS APPLY (SELECT p.Qty + CASE WHEN o.OpeningQty>0 AND latest.Product_CostPrice IS NOT NULL THEN o.OpeningQty ELSE 0 END AS Eligible) q
+OUTER APPLY (
+    SELECT SUM(v.StockQty) AS Qty FROM dbo.vw_InventoryAvailableByUom v
+    WHERE v.Store_Code=@store AND v.ItemCode=p.Ds_BarCode AND v.uomid=p.UOM_ID
+) s
+WHERE s.Qty>0 AND q.Eligible>0 AND (@exact=1 OR @search=N'' OR p.Ds_BarCode LIKE N'%'+@search+N'%'
+  OR p.Ds_ProdID LIKE N'%'+@search+N'%' OR i.Product_NameEng LIKE N'%'+@search+N'%'
+  OR i.Product_NameArb LIKE N'%'+@search+N'%')
+ORDER BY p.Ds_ProdID,p.Ds_BarCode,p.UOM_ID;";
+            var items = db.Database.SqlQuery<PurchaseItemGroupVM>(sql,
+                new SqlParameter("@store", store), new SqlParameter("@supplier", supplier ?? ""),
+                new SqlParameter("@search", search ?? ""), new SqlParameter("@exact", exact),
+                new SqlParameter("@lang", language ?? "en")).ToList();
+            return Json(items, JsonRequestBehavior.AllowGet);
+        }
 
         [HttpPost]
         public ActionResult Print(string invno, string suppcode, string suppname, string trandate, string storeCode)

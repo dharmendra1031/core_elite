@@ -1,0 +1,77 @@
+﻿@model POS.Models.AccountingPage
+@using POS.Controllers
+@using POS.Models
+@using System.Collections.Generic
+@using System.Linq
+@{
+    var ar = Convert.ToString(Session["lang"]).StartsWith("ar", StringComparison.OrdinalIgnoreCase);
+    Func<string,string,string> tr = (en, arabic) => ar ? arabic : en;
+    var offsets = (List<LedgerAccount>)ViewData["OpeningOffsets"];
+    var history = (List<AccountsController.CustomerOpeningRow>)ViewData["CustomerOpenings"];
+}
+<h2 class="h5">@tr("Customer Opening Balance", "الرصيد الافتتاحي للعميل")</h2>
+<p class="small">@tr("Initial migration only. Customers with any existing accounting activity are excluded. Select the approved opening equity offset. Posting is immediate; review the amount and side before posting.", "للترحيل الافتتاحي فقط. تستبعد حسابات العملاء ذات الحركات السابقة. اختر حساب حقوق الملكية المعتمد وراجع المبلغ والطرف قبل الترحيل الفوري.")</p>
+@if(Model.Can("AR_OPEN_POST")) {
+    if(!Model.Accounts.Any() || !offsets.Any()) {
+        <p class="alert alert-info">@tr("Register an unused customer ledger and create an active opening balance equity ledger before posting.", "سجل حساب عميل غير مستخدم وأنشئ حساب حقوق ملكية نشطاً للرصيد الافتتاحي قبل الترحيل.")</p>
+    } else {
+        using(Html.BeginForm("PostCustomerOpening","Accounts",FormMethod.Post,new { @class="accounts-form", id="customerOpeningForm", data_enter_flow="true" })) {
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="companyId" value="@Model.Company.Id" />
+            <div class="form-row">
+                <div class="form-group col-md-4"><label for="openingCustomer">@tr("Customer Account", "حساب العميل")</label><select class="form-control" id="openingCustomer" name="accountId" required><option value="">@tr("Select customer", "اختر العميل")</option>@foreach(var a in Model.Accounts) { <option value="@a.Id">@a.Code - @(ar ? a.NameAr : a.NameEn)</option> }</select></div>
+                <div class="form-group col-md-4"><label for="openingOffset">@tr("Opening Balance Offset (Equity)", "الحساب المقابل (حقوق الملكية)")</label><select class="form-control" id="openingOffset" name="offsetAccountId" required><option value="">@tr("Select account", "اختر الحساب")</option>@foreach(var a in offsets) { <option value="@a.Id">@a.Code - @(ar ? a.NameAr : a.NameEn)</option> }</select></div>
+                <div class="form-group col-md-2"><label for="openingDate">@tr("Opening Date", "تاريخ الافتتاح")</label><input class="form-control" id="openingDate" name="openingDate" value="@DateTime.Today.ToString("dd-MM-yyyy")" placeholder="dd-MM-yyyy" required /></div>
+                <div class="form-group col-md-2"><label>@tr("Voucher Type", "نوع السند")</label><input class="form-control" readonly value="@tr("Opening", "افتتاحي")" /></div>
+                <div class="form-group col-md-3"><label for="openingSide">@tr("Balance Side", "طبيعة الرصيد")</label><select class="form-control" name="balanceSide" id="openingSide" required><option value="Debit">@tr("Debit - Customer owes", "مدين - مستحق من العميل")</option><option value="Credit">@tr("Credit - Customer credit", "دائن - رصيد لصالح العميل")</option></select></div>
+                <div class="form-group col-md-3"><label for="openingAmount">@tr("Amount (KWD)", "المبلغ (د.ك)")</label><input class="form-control" name="amount" id="openingAmount" type="number" min="0.001" step="0.001" required /></div>
+                <div class="form-group col-md-6"><label for="openingNarration">@tr("Narration", "البيان")</label><input class="form-control" name="narration" id="openingNarration" maxlength="500" required /></div>
+            </div>
+            <div class="table-responsive"><table class="table table-sm table-bordered"><thead><tr><th>@tr("Account", "الحساب")</th><th>@tr("Debit", "مدين")</th><th>@tr("Credit", "دائن")</th></tr></thead><tbody>
+                <tr><td>@tr("Customer", "العميل")</td><td id="openingCustomerDebit">0.000</td><td id="openingCustomerCredit">0.000</td></tr>
+                <tr><td>@tr("Equity Offset", "حقوق الملكية")</td><td id="openingOffsetDebit">0.000</td><td id="openingOffsetCredit">0.000</td></tr>
+                <tr><th>@tr("Total", "الإجمالي")</th><th id="openingTotalDebit">0.000</th><th id="openingTotalCredit">0.000</th></tr>
+            </tbody></table></div>
+            <div class="d-flex flex-wrap" style="gap:8px">
+                <a class="btn btn-outline-secondary" href="@Url.Action("CustomerOpeningBalance",new {companyId=Model.Company.Id})">@tr("Clear", "مسح")</a>
+                <button class="btn btn-success" type="submit" name="printAfterSave" value="false">@tr("Post Opening Balance", "ترحيل الرصيد الافتتاحي")</button>
+                @if(Model.Can("JV_VIEW") && Model.Can("JV_PRINT")) { <button class="btn btn-primary" type="submit" name="printAfterSave" value="true">@tr("Post & Print", "ترحيل وطباعة")</button> }
+            </div>
+        }
+    }
+}
+<hr />
+<h3 class="h6">@tr("Opening Voucher History", "سجل السندات الافتتاحية")</h3>
+<div class="table-responsive"><table class="table table-sm table-bordered"><thead><tr><th>@tr("Voucher No.", "رقم السند")</th><th>@tr("Date", "التاريخ")</th><th>@tr("Customer", "العميل")</th><th>@tr("Debit", "مدين")</th><th>@tr("Credit", "دائن")</th><th>@tr("Status", "الحالة")</th><th>@tr("Actions", "الإجراءات")</th></tr></thead><tbody>
+@foreach(var r in history.Take(25)) {
+<tr><td>@r.VoucherNo</td><td>@r.JournalDate.ToString("dd-MM-yyyy")</td><td>@r.Code - @(ar ? r.NameAr : r.NameEn)</td><td>@r.Debit.ToString("N3")</td><td>@r.Credit.ToString("N3")</td><td>@(r.IsReversed ? tr("Reversed", "معكوس") : r.IsPosted ? tr("Posted", "مرحل") : tr("Draft", "مسودة"))</td><td>
+    @if(Model.Can("JV_VIEW")) { <a class="btn btn-sm btn-outline-secondary" href="@Url.Action("JournalVoucher",new {companyId=Model.Company.Id,journalId=r.JournalId})">@tr("View", "عرض")</a> }
+    @if(Model.Can("JV_VIEW") && Model.Can("JV_PRINT")) { <a class="btn btn-sm btn-outline-primary" target="_blank" rel="noopener" href="@Url.Action("PrintJournal",new {companyId=Model.Company.Id,journalId=r.JournalId})">@tr("Print", "طباعة")</a> }
+    @if(Model.Can("AR_STMT_VIEW")) { <a class="btn btn-sm btn-outline-primary" href="@Url.Action("CustomerStatement",new {companyId=Model.Company.Id,ledgerAccountId=r.AccountId})">@tr("Statement", "كشف الحساب")</a> }
+</td></tr>
+}
+@if(history.Count==0) { <tr><td colspan="7">@tr("No opening vouchers found.", "لا توجد سندات افتتاحية.")</td></tr> }
+</tbody></table></div>
+<div class="d-flex" style="gap:8px">
+@if(Model.Page>1) { <a class="btn btn-secondary" href="@Url.Action("CustomerOpeningBalance",new {companyId=Model.Company.Id,page=Model.Page-1})">@tr("Previous", "السابق")</a> }
+@if(history.Count>25) { <a class="btn btn-secondary" href="@Url.Action("CustomerOpeningBalance",new {companyId=Model.Company.Id,page=Model.Page+1})">@tr("Next", "التالي")</a> }
+</div>
+<script>
+(function () {
+    var form = document.getElementById('customerOpeningForm');
+    if (!form) return;
+    var side = document.getElementById('openingSide'), amount = document.getElementById('openingAmount');
+    function update() {
+        var n = Number(amount.value), v = isFinite(n) && n > 0 ? n.toFixed(3) : '0.000', zero = '0.000', debit = side.value === 'Debit';
+        document.getElementById('openingCustomerDebit').textContent = debit ? v : zero;
+        document.getElementById('openingCustomerCredit').textContent = debit ? zero : v;
+        document.getElementById('openingOffsetDebit').textContent = debit ? zero : v;
+        document.getElementById('openingOffsetCredit').textContent = debit ? v : zero;
+        document.getElementById('openingTotalDebit').textContent = v;
+        document.getElementById('openingTotalCredit').textContent = v;
+    }
+    side.addEventListener('change', update); amount.addEventListener('input', update); update();
+    var sending = false;
+    form.addEventListener('submit', function(e) { if(sending) { e.preventDefault(); return; } sending = true; });
+})();
+</script>

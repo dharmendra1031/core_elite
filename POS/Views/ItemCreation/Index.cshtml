@@ -305,12 +305,52 @@
                 </table>
             </div>
 
+            @*<div class="row mt-2">
+            <div class="col-md-12 justify-content-end d-flex flex-wrap">
+                <button type="button" id="btnSendItemsToScale" class="btn btn-outline-primary mr-2 mb-1">@(isArabicItemPage ? "إرسال الأصناف إلى الميزان" : "Send Items to Scale")</button>
+                <input type="button" id="btnPrintBarcode" value="@(ViewBag.lang == "arb" ? "طباعة الباركود" : "Print Barcode")" class="btn btn-primary mr-2" />
+                <input type="button" id="Submit" value="@POS.Localization.Content.Save" class="btn btn-success" />
+                <a id="btnClear" class="btn btn-info mx-2" onclick="ItemBlank();">@POS.Localization.Content.Clear</a>
+                <input type="button" id="Delete" value="@POS.Localization.Content.Delete" class="btn btn-danger" />
+            </div>
+        </div>*@
+
             <div class="row mt-2">
-                <div class="col-md-12 justify-content-end d-flex flex-wrap">
-                    <input type="button" id="btnPrintBarcode" value="@(ViewBag.lang == "arb" ? "طباعة الباركود" : "Print Barcode")" class="btn btn-primary mr-2" />
-                    <input type="button" id="Submit" value="@POS.Localization.Content.Save" class="btn btn-success" />
-                    <a id="btnClear" class="btn btn-info mx-2" onclick="ItemBlank();">@POS.Localization.Content.Clear</a>
-                    <input type="button" id="Delete" value="@POS.Localization.Content.Delete" class="btn btn-danger" />
+                <div class="col-md-12 d-flex justify-content-end flex-wrap">
+
+                    <input type="button"
+                           id="btnPrintBarcode"
+                           value="@(ViewBag.lang == "arb" ? "طباعة الباركود" : "Print Barcode")"
+                           class="btn btn-primary mr-2 mb-2" />
+
+                    <input type="button"
+                           id="Submit"
+                           value="@POS.Localization.Content.Save"
+                           class="btn btn-success mr-2 mb-2" />
+
+                    <a id="btnClear"
+                       class="btn btn-info mr-2 mb-2"
+                       onclick="ItemBlank();">
+                        @POS.Localization.Content.Clear
+                    </a>
+
+                    <input type="button"
+                           id="Delete"
+                           value="@POS.Localization.Content.Delete"
+                           class="btn btn-danger mb-2" />
+
+                </div>
+
+                <div class="col-md-12 d-flex justify-content-end">
+
+                    <button type="button"
+                            id="btnSendItemsToScale"
+                            class="btn btn-outline-primary">
+                        @(isArabicItemPage
+                ? "إرسال الأصناف إلى الميزان"
+                : "Send Items to Scale")
+                    </button>
+
                 </div>
             </div>
 
@@ -328,7 +368,8 @@
                     <div class="col-md-8">
                         <span class="input-group">
                             <label class="col-form-label col-form-label-sm font-weight-bold pb-0 text-white px-2">@POS.Localization.Content.Search :</label>
-                            <input type="text" name="txItemSearch" id="txItemSearch" class="form-control form-control-sm font-weight-bold" />
+                            <input type="text" name="txItemSearch" id="txItemSearch" class="form-control form-control-sm font-weight-bold"
+                                   placeholder="@(Convert.ToString(Session["lang"]).StartsWith("ar", StringComparison.OrdinalIgnoreCase) ? "ابحث عن صنف أو باركود" : "Search item or barcode")" />
                         </span>
                     </div>
                 </div>
@@ -388,10 +429,37 @@
 
 </form>
 
-<script src="~/Scripts/jquery-3.7.1.min.js"></script>
+<!-- Scale transfer is intentionally outside Itemform; it does not submit/save item edits. -->
+<div class="modal fade" id="scaleTransferModal" tabindex="-1" role="dialog" aria-labelledby="scaleTransferTitle" aria-hidden="true"
+     dir="@ViewBag.dir1" data-arabic="@(isArabicItemPage ? "true" : "false")"
+     data-start-url="@Url.Action("SendItemsToScale", "ItemCreation")"
+     data-status-url="@Url.Action("ScaleTransferStatus", "ItemCreation")">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="scaleTransferTitle">@(isArabicItemPage ? "إرسال الأصناف إلى الميزان" : "Send Items to Scale")</h5>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+            </div>
+            <div class="modal-body">
+                <label for="scaleTransferIp" class="font-weight-bold">@(isArabicItemPage ? "عنوان IP للميزان" : "Scale IP Address")</label>
+                <input id="scaleTransferIp" type="text" class="form-control" maxlength="15" dir="ltr" autocomplete="off" inputmode="decimal" placeholder="192.168.1.87" />
+                <small class="form-text text-muted">@(isArabicItemPage ? "المخزن الحالي: " : "Login store: ")@ViewData["LoginStore"]</small>
+                <p class="mt-3 mb-2">@(isArabicItemPage ? "إرسال جميع الأصناف المحفوظة ذات الباركود المكون من ٤ أو ٥ أرقام، دون حذف بيانات الميزان." : "Send all saved 4- and 5-digit packing barcodes for this store, without clearing existing scale data.")</p>
+                <div id="scaleTransferStatus" role="status" aria-live="polite" class="alert alert-info d-none mb-0" style="white-space:pre-line"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-dismiss="modal">@(isArabicItemPage ? "إغلاق" : "Close")</button>
+                <button type="button" id="btnScaleTransferStart" class="btn btn-primary">@(isArabicItemPage ? "إرسال" : "Send")</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section scripts {
 <script src="~/CustomJs/sweetalert.min.js"></script>
 
 <script src="@(Url.Content("~/CustomJs/Item.js") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/CustomJs/Item.js")).Ticks)"></script>
+<script src="@(Url.Content("~/CustomJs/ScaleItemTransfer.js") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/CustomJs/ScaleItemTransfer.js")).Ticks)"></script>
 <script>
     $(document).ready(function () {
         loadGroupDropdown("");
@@ -737,7 +805,7 @@ $(document).on("click", ".btnGenerateBarcode", function () {
             if (response.success) {
                 var rowNo = (row.index() + 1).toString().padStart(3, '0');
                 var barcode = response.code + rowNo;
-                barcodeTextbox.val(barcode);
+                barcodeTextbox.val(barcode).data('generatedBarcode', barcode);
             }
             else {
                 alert(response.message);
@@ -868,3 +936,4 @@ $(document).on("click", ".btnGenerateBarcode", function () {
         $("#BarcodePrintQty").focus().select();
     });
 </script>
+}

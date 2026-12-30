@@ -1278,6 +1278,7 @@ $("#btnSend").click(function () {
                             }, 1000);
                         });
                         BindShiftNo();
+                        if (window.parent !== window) window.parent.postMessage({ action: 'shiftClosed' }, window.location.origin);
                     } else if (str == "Wrong Password") {
                         swal({
                             title: "Wrong Password",
@@ -2409,7 +2410,11 @@ function PaymentClick() {
             BindInvoiceNo();
             $("#txtbarcode").focus();
         },
-        error: function () {
+        error: function (xhr) {
+            if (xhr.responseJSON && xhr.responseJSON.salesSetupRequired) {
+                swal("Sales posting setup required", xhr.responseJSON.message, "warning");
+                return;
+            }
             //  alert("Something Problem");
             swal({
                 title: "Something Problem",

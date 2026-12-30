@@ -273,7 +273,7 @@
 
             setMode('NEW', '');
 
-            $('#txtYear').val($('#hdnFinancialYear').val());
+            $('#txtYear').val('');
             $('#txtTransDate').val($('#hdnToday').val());
             $('#txtTransNo').val('');
             $('#txtRemarks').val('');
@@ -1186,7 +1186,6 @@
                 VoucherNo: parseInt($('#txtTransNo').val() || '0', 10) || null,
                 VoucherType: 'TRANSFER',
                 VoucherDate: $('#txtTransDate').val(),
-                FinancialYear: $('#txtYear').val(),
                 FromStoreCode: $('#txtFromStoreCode').val(),
                 ToStoreCode: $('#txtToStoreCode').val(),
                 SupplierCode: '',
@@ -1288,7 +1287,7 @@
                 var voucher = pick(response, 'data', 'Data');
                 $('#txtTransNo').val(pick(voucher, 'VoucherNo', 'voucherNo'));
                 $('#txtTransDate').val(formatDate(pick(voucher, 'VoucherDate', 'voucherDate')));
-                $('#txtYear').val(pick(voucher, 'FinancialYear', 'financialYear') || $('#hdnFinancialYear').val());
+                $('#txtYear').val(pick(voucher, 'FinancialYear', 'financialYear') || '');
                 var loadedFromStoreCode = $.trim(pick(voucher, 'FromStoreCode', 'fromStoreCode'));
                 $('#txtFromStoreCode').val(loadedFromStoreCode);
                 $('#txtFromStoreCode').data('resolved-store-code', loadedFromStoreCode);

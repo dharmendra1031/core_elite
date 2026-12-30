@@ -1,5 +1,6 @@
 ﻿@model IEnumerable<POS.Models.POS_Suppliers>
 
+@{ var ledgerCodes = (Dictionary<int, string>)ViewData["SupplierLedgerCodes"]; }
 <div class="card border-0">
     <div class="card-body p-0 m-0">
 
@@ -18,6 +19,7 @@
                         <th>@POS.Localization.Content.SupplierName (AR)</th>
                         <th>@POS.Localization.Content.SupplierName (EN)</th>
                         <th>@POS.Localization.Content.MobileNo</th>
+                        <th>@(Convert.ToString(Session["lang"]).StartsWith("ar", StringComparison.OrdinalIgnoreCase) ? "حساب المورد" : "Supplier Account")</th>
                     </tr>
 
                     @foreach (var item in Model)
@@ -28,6 +30,7 @@
                             <td>@item.SUPP_NAME</td>
                             <td>@item.SUPP_NAME_ENG</td>
                             <td>@item.Phone</td>
+                            <td>@(ledgerCodes != null && ledgerCodes.ContainsKey(item.id) ? ledgerCodes[item.id] : "—")</td>
                         </tr>
                     }
 

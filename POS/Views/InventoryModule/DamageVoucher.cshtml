@@ -27,7 +27,6 @@
 
 <input type="hidden" id="hdnTransType" value="New" />
 <input type="hidden" id="hdnLoadedStatus" value="" />
-<input type="hidden" id="hdnFinancialYear" value="@ViewBag.FinancialYear" />
 <input type="hidden" id="hdnToday" value="@ViewBag.Today" />
 <input type="hidden" id="hdnLanguage" value="@lang" />
 <input type="hidden" id="hdnIsAdmin" value="@(isAdmin ? "true" : "false")" />
@@ -74,7 +73,7 @@
                     <div class="damage-header-grid">
                         <div class="form-group dv-year">
                             <label>@T("Year", "السنة")</label>
-                            <input id="txtYear" type="text" class="form-control input-sm tv-input readonly" readonly />
+                            <input id="txtYear" type="text" class="form-control input-sm tv-input readonly" placeholder="@(lang.StartsWith("ar") ? "تحدد عند الحفظ" : "Assigned on save")" readonly />
                         </div>
 
                         <div class="form-group dv-store-code">
@@ -356,5 +355,5 @@
 @section scripts {
     @* Load jQuery UI after the layout's Bootstrap datepicker so Damage uses the same calendar as Purchase. *@
     <script defer src="@Url.Content("~/lib/jqueryui/jquery-ui.js")"></script>
-    <script defer src="@Url.Content("~/Scripts/InventoryModule/DamageVoucher.js")"></script>
+    <script defer src="@(Url.Content("~/Scripts/InventoryModule/DamageVoucher.js") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Scripts/InventoryModule/DamageVoucher.js")).Ticks)"></script>
 }

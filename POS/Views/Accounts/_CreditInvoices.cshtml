@@ -1,0 +1,74 @@
+@using System
+@using System.Linq
+@using System.Collections.Generic
+@model POS.Models.AccountingPage
+@{
+    bool ar=Convert.ToString(Session["lang"]).StartsWith("ar",StringComparison.OrdinalIgnoreCase);
+    Func<string,string,string> t=(en,arabic)=>ar?arabic:en;
+    var rows=(ViewData["CreditInvoices"] as IEnumerable<POS.Controllers.AccountsController.CreditInvoiceRow> ?? Enumerable.Empty<POS.Controllers.AccountsController.CreditInvoiceRow>()).ToList();
+    var receipts=(ViewData["AllocationReceipts"] as IEnumerable<POS.Controllers.AccountsController.AllocationReceiptRow> ?? Enumerable.Empty<POS.Controllers.AccountsController.AllocationReceiptRow>()).ToList();
+    var notes=(ViewData["AllocationNotes"] as IEnumerable<POS.Controllers.AccountsController.AllocationNoteRow> ?? Enumerable.Empty<POS.Controllers.AccountsController.AllocationNoteRow>()).ToList();
+    var selected=ViewData["LedgerAccountId"] as int?;
+    var posCustomers = ViewData["PosStatementCustomers"] as IEnumerable<POS.Models.POS_ShareHolder> ?? Enumerable.Empty<POS.Models.POS_ShareHolder>();
+    var from=Model.From.ToString("dd-MM-yyyy"); var to=Model.To.ToString("dd-MM-yyyy");
+}
+<h3>@t("Credit Sales Invoices","فواتير المبيعات الآجلة")</h3>
+<p>@t("POS balances reflect Customer Payments. Select an accounting ledger to allocate posted receipts or notes.","تعكس أرصدة نقاط البيع مدفوعات العملاء. اختر حساباً محاسبياً لتخصيص سندات القبض أو الإشعارات المرحلة.")</p>
+@using (Html.BeginForm("CreditInvoices","Accounts",FormMethod.Get)) {
+    <input type="hidden" name="companyId" value="@Model.Company.Id" />
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:end">
+        <div><label>@t("Customer","العميل")</label><select name="ledgerAccountId" class="form-control"><option value="">@t("All customers","كل العملاء")</option>
+        @foreach (var customer in posCustomers){<option value="@(-customer.id)" selected="@(selected == -customer.id ? "selected" : null)">@customer.Custno - @customer.CustomerName @customer.MobileNo</option>}
+        @foreach(var a in Model.Accounts){<option value="@a.Id" selected="@(selected==a.Id?"selected":null)">@t("Ledger","دفتر الأستاذ") - @a.Code - @(ar?a.NameAr:a.NameEn)</option>}
+        </select></div>
+        <div><label>@t("From","من")</label><input name="from" class="form-control" value="@from" /></div>
+        <div><label>@t("To","إلى")</label><input name="to" class="form-control" value="@to" /></div>
+        <button type="submit" class="btn btn-primary">@t("Search","بحث")</button>
+        @if (Model.Can("AR_STMT_PRINT")) {
+            <button type="submit" class="btn btn-outline-primary" formaction="@Url.Action("PrintCreditInvoices", "Accounts")" formtarget="_blank">@t("Print","?????")</button>
+        }
+    </div>
+}
+<div class="credit-invoice-grid" style="overflow:auto;margin-top:12px">
+<table class="table table-striped table-bordered">
+<thead><tr><th>@t("Invoice","الفاتورة")</th><th>@t("Customer","العميل")</th><th>@t("Date","التاريخ")</th><th>@t("Due Date","تاريخ الاستحقاق")</th><th>@t("Original Credit (KWD)","المبلغ الآجل الأصلي")</th><th>@t("Outstanding","المستحق")</th><th>@t("Voucher","السند")</th><th>@t("Status","الحالة")</th><th>@t("Allocate Receipt","تخصيص القبض")</th><th>@t("Allocate Note","تخصيص إشعار")</th></tr></thead>
+<tbody>
+@foreach(var r in rows.Take(25)){
+<tr><td>@r.StoreCode / @r.PosNo / @r.InvoiceNo</td><td>@r.Code - @(ar?r.NameAr:r.NameEn)</td><td>@r.InvoiceDate.ToString("dd-MM-yyyy")</td><td>@(r.DueDate?.ToString("dd-MM-yyyy") ?? "-")</td><td>@r.OriginalAmount.ToString("N3")</td><td>@((r.IsReversed?0m:r.Outstanding).ToString("N3"))</td><td>@(r.VoucherNo ?? "-")</td><td>@r.StatusText(t)</td><td>
+@if(r.JournalId > 0 && selected > 0 && !r.IsReversed && r.Outstanding>0 && Model.Can("AR_ALLOCATE") && Model.Can("RV_VIEW") && receipts.Any()){
+    using(Html.BeginForm("AllocateReceipt","Accounts",FormMethod.Post)){
+        @Html.AntiForgeryToken()
+        <input type="hidden" name="companyId" value="@Model.Company.Id" />
+        <input type="hidden" name="invoiceId" value="@r.InvoiceId" />
+        <input type="hidden" name="requestToken" value="@Guid.NewGuid()" />
+        <select name="receiptJournalId" class="form-control" required><option value="">@t("Select receipt","اختر سند القبض")</option>
+        @foreach(var receipt in receipts){<option value="@receipt.Id">@receipt.VoucherNo / @receipt.JournalDate.ToString("dd-MM-yyyy") / @receipt.Available.ToString("N3")</option>}
+        </select>
+        <input name="amount" class="form-control" type="number" step="0.001" min="0.001" required placeholder="@t("Amount","المبلغ")" />
+        <input name="allocationDate" class="form-control" value="@DateTime.Today.ToString("dd-MM-yyyy")" required />
+        <button type="submit" class="btn btn-primary btn-sm">@t("Allocate","تخصيص")</button>
+    }
+}
+</td><td>
+@if(r.JournalId > 0 && selected > 0 && !r.IsReversed && Model.Can("AR_NOTE_ALLOCATE") && notes.Any(n=>n.VoucherType=="DebitNote" || r.Outstanding>0)){
+    using(Html.BeginForm("AllocateNote","Accounts",FormMethod.Post)){
+        @Html.AntiForgeryToken()
+        <input type="hidden" name="companyId" value="@Model.Company.Id" />
+        <input type="hidden" name="invoiceId" value="@r.InvoiceId" />
+        <input type="hidden" name="requestToken" value="@Guid.NewGuid()" />
+        <select name="noteJournalId" class="form-control" required><option value="">@t("Select note","اختر الإشعار")</option>
+        @foreach(var n in notes.Where(n=>n.VoucherType=="DebitNote" || r.Outstanding>0)){<option value="@n.Id">@(n.VoucherType=="DebitNote"?t("Debit Note","إشعار مدين"):t("Credit Note","إشعار دائن")) / @n.VoucherNo / @n.JournalDate.ToString("dd-MM-yyyy") / @n.Available.ToString("N3")</option>}
+        </select>
+        <input name="amount" class="form-control" type="number" step="0.001" min="0.001" required placeholder="@t("Amount","المبلغ")" />
+        <input name="allocationDate" class="form-control" value="@DateTime.Today.ToString("dd-MM-yyyy")" required />
+        <button type="submit" class="btn btn-primary btn-sm">@t("Allocate Note","تخصيص إشعار")</button>
+    }
+}
+</td></tr>
+}
+@if(rows.Count==0){<tr><td colspan="10">@t("No invoices found.","لا توجد فواتير.")</td></tr>}
+</tbody></table></div>
+<div style="display:flex;gap:8px">
+@if(Model.Page>1){<a class="btn btn-default" href="@Url.Action("CreditInvoices",new {companyId=Model.Company.Id,from,to,ledgerAccountId=selected,page=Model.Page-1})">@t("Previous","السابق")</a>}
+@if(rows.Count>25){<a class="btn btn-default" href="@Url.Action("CreditInvoices",new {companyId=Model.Company.Id,from,to,ledgerAccountId=selected,page=Model.Page+1})">@t("Next","التالي")</a>}
+</div>

@@ -1,4 +1,4 @@
-<?xml version='1.0' encoding='utf-8'?>
+<?xml version="1.0" encoding="utf-8"?>
 <Report xmlns="http://schemas.microsoft.com/sqlserver/reporting/2016/01/reportdefinition" xmlns:rd="http://schemas.microsoft.com/SQLServer/reporting/reportdesigner">
   <AutoRefresh>0</AutoRefresh>
   <DataSources>
@@ -165,7 +165,7 @@
           <rd:TypeName>System.String</rd:TypeName>
         </Field>
         <Field Name="Ds_CustName">
-          <DataField>Ds_CustName</DataField>
+          <DataField>Ds_Cust</DataField>
           <rd:TypeName>System.String</rd:TypeName>
         </Field>
         <Field Name="Ds_BarCode">
@@ -204,10 +204,22 @@
           <DataField>DiscAmt</DataField>
           <rd:TypeName>System.String</rd:TypeName>
         </Field>
-        <Field Name="ItemDiscountAmount"><DataField>ItemDiscountAmount</DataField><rd:TypeName>System.Decimal</rd:TypeName></Field>
-        <Field Name="ItemDiscountDisplay"><DataField>ItemDiscountDisplay</DataField><rd:TypeName>System.String</rd:TypeName></Field>
-        <Field Name="InvoiceDiscountDisplay"><DataField>InvoiceDiscountDisplay</DataField><rd:TypeName>System.String</rd:TypeName></Field>
-        <Field Name="PaymentModeDisplay"><DataField>PaymentModeDisplay</DataField><rd:TypeName>System.String</rd:TypeName></Field>
+        <Field Name="ItemDiscountAmount">
+          <DataField>ItemDiscountAmount</DataField>
+          <rd:TypeName>System.Decimal</rd:TypeName>
+        </Field>
+        <Field Name="ItemDiscountDisplay">
+          <DataField>ItemDiscountDisplay</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="InvoiceDiscountDisplay">
+          <DataField>InvoiceDiscountDisplay</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="PaymentModeDisplay">
+          <DataField>PaymentModeDisplay</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
       </Fields>
       <rd:DataSetInfo>
         <rd:DataSetName>DataSet1</rd:DataSetName>
@@ -374,7 +386,7 @@
               <Paragraph>
                 <TextRuns>
                   <TextRun>
-                    <Value>SALES INVOICE / فاتورة مبيعات</Value>
+                    <Value>=IIF(First(Fields!Ds_Amount.Value, "DataSet1") &lt; 0, "SALES RETURN / مرتجع مبيعات", "SALES INVOICE / فاتورة مبيعات")</Value>
                     <Style>
                       <FontSize>13pt</FontSize>
                       <FontWeight>Bold</FontWeight>
@@ -680,7 +692,9 @@
                                 </TextRun>
                                 <TextRun>
                                   <Value>=IIF(Fields!ItemDiscountAmount.Value &gt; 0, vbCrLf &amp; "Disc: " &amp; Fields!ItemDiscountDisplay.Value, "")</Value>
-                                  <Style><FontSize>8pt</FontSize></Style>
+                                  <Style>
+                                    <FontSize>8pt</FontSize>
+                                  </Style>
                                 </TextRun>
                               </TextRuns>
                               <Style>
@@ -1102,7 +1116,6 @@
                         </Textbox>
                       </CellContents>
                     </TablixCell>
-                    
                     <TablixCell>
                       <CellContents>
                         <Textbox Name="ReceiptText27">
@@ -1115,7 +1128,6 @@
                                   <Value>=First(Fields!InvoiceDiscountDisplay.Value, "DataSet1")</Value>
                                   <Style>
                                     <FontSize>8pt</FontSize>
-                                    
                                   </Style>
                                 </TextRun>
                               </TextRuns>
@@ -1821,7 +1833,7 @@
                             <Paragraph>
                               <TextRuns>
                                 <TextRun>
-                                  <Value>="PaymentMode : " &amp; First(Fields!PaymentModeDisplay.Value, "DataSet1")</Value>
+                                  <Value>=IIF(UCase(First(Fields!PaymentModeDisplay.Value, "DataSet1")) = "CREDIT", "Credit / آجل - " &amp; First(Fields!Ds_CustName.Value, "DataSet1") &amp; " | Due at sale: " &amp; Format(First(Fields!Ds_Amount.Value, "DataSet1"), "0.000"), "PaymentMode : " &amp; First(Fields!PaymentModeDisplay.Value, "DataSet1")) &amp; IIF(Len(Parameters!CustomerDueText.Value) &gt; 0, vbCrLf &amp; Parameters!CustomerDueText.Value, "")</Value>
                                   <Style>
                                     <FontSize>9pt</FontSize>
                                   </Style>
@@ -2021,21 +2033,21 @@
             <DataSetName>DataSet1</DataSetName>
             <Top>5.4cm</Top>
             <Left>0cm</Left>
-            <Height>8.6cm</Height>
+            <Height>9.15cm</Height>
             <Width>7.4cm</Width>
             <ZIndex>9</ZIndex>
             <Style />
           </Tablix>
         </ReportItems>
-        <Height>14cm</Height>
+        <Height>14.55cm</Height>
         <Style />
       </Body>
       <Width>7.4cm</Width>
       <Page>
         <PageHeight>29.7cm</PageHeight>
         <PageWidth>8cm</PageWidth>
-        <LeftMargin>0.3cm</LeftMargin>
-        <RightMargin>0.3cm</RightMargin>
+        <LeftMargin>0cm</LeftMargin>
+        <RightMargin>0cm</RightMargin>
         <TopMargin>0.25cm</TopMargin>
         <BottomMargin>0.25cm</BottomMargin>
         <Style />
@@ -2049,16 +2061,27 @@
       <AllowBlank>true</AllowBlank>
       <Prompt>ReportParameter1</Prompt>
     </ReportParameter>
+    <ReportParameter Name="CustomerDueText">
+      <DataType>String</DataType>
+      <DefaultValue><Values><Value /></Values></DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>Customer due</Prompt>
+    </ReportParameter>
   </ReportParameters>
   <ReportParametersLayout>
     <GridLayoutDefinition>
       <NumberOfColumns>1</NumberOfColumns>
-      <NumberOfRows>1</NumberOfRows>
+      <NumberOfRows>2</NumberOfRows>
       <CellDefinitions>
         <CellDefinition>
           <ColumnIndex>0</ColumnIndex>
           <RowIndex>0</RowIndex>
           <ParameterName>ReportParameter1</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>CustomerDueText</ParameterName>
         </CellDefinition>
       </CellDefinitions>
     </GridLayoutDefinition>

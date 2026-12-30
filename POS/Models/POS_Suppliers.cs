@@ -24,5 +24,6 @@ namespace POS.Models
         public Nullable<System.DateTime> UpdatedAt { get; set; }
         public Nullable<int> UpdatedBy { get; set; }
         public string IsEditMode { get; set; }
+        public string StoreCode { get; set; }
     }
 }

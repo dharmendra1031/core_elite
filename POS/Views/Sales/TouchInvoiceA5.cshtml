@@ -604,7 +604,12 @@
             {
                 <div>Card / WAMD<b>@M(Model.CardAmount)</b></div>
             }
-            <div>Paid<b>@M(Model.PaidAmount)</b></div>
+            @if (string.Equals(paymentMode,"CREDIT",StringComparison.OrdinalIgnoreCase))
+            {
+                <div>Credit / آجل<b>@M(Model.GrandTotal)</b></div>
+                <div>Paid at sale / المدفوع عند البيع<b>@M(Model.PaidAmount)</b></div>
+            }
+            else { <div>Paid<b>@M(Model.PaidAmount)</b></div> }
             <div>Change<b>@M(Model.ChangeAmount)</b></div>
         </div>
 

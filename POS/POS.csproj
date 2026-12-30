@@ -216,25 +216,43 @@
     <Compile Include="App_Start\BundleConfig.cs" />
     <Compile Include="App_Start\FilterConfig.cs" />
     <Compile Include="Services\ModuleAccess.cs" />
+    <Compile Include="Services\PausedAccountsPosting.cs" />
+    <Content Include="Database\PauseInventoryAccountsPosting.sql" />
+    <Compile Include="Services\ActiveUserSession.cs" />
+    <Content Include="Database\AddActiveUserSessions.sql" />
     <Compile Include="Services\StorePackingSql.cs" />
+    <Compile Include="Services\ScaleItemTransfer.cs" />
+    <Compile Include="Services\BulkItemWorkbook.cs" />
     <Compile Include="App_Start\IdentityConfig.cs" />
     <Compile Include="App_Start\RouteConfig.cs" />
     <Compile Include="App_Start\Startup.Auth.cs" />
     <Compile Include="Controllers\AccountController.cs" />
     <Compile Include="Controllers\ActivationController.cs" />
     <Compile Include="Controllers\DashboardController.cs" />
+    <Compile Include="Controllers\DashboardController.TouchXReading.cs" />
+    <Content Include="Views\Dashboard\TouchXReading.cshtml" />
+    <Content Include="Reports\TouchXReading.rdlc">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Reports\TouchZReading.rdlc">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </Content>
     <Compile Include="Controllers\BusinessDashboardController.cs" />
     <Compile Include="Controllers\ReportController.DayClosingReceipt.cs" />
     <Compile Include="Services\CompanyBranding.cs" />
     <Compile Include="Services\ProfessionalReportHeader.cs" />
     <Compile Include="Controllers\ReportController.PaymentWise.cs" />
     <Compile Include="Models\PaymentWiseReportViewModel.cs" />
+    <Content Include="Reports\DayClosingA4.rdlc">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </Content>
     <Content Include="Views\Report\PaymentWiseReport.cshtml" />
-    <Content Include="Reports\DayClosingA4.rdlc" />
     <Content Include="Reports\PaymentWiseSummary.rdlc" />
     <Content Include="Reports\PaymentWiseDetail.rdlc" />
     <Compile Include="Controllers\ReportController.ItemSelling.cs" />
     <Compile Include="Controllers\ReportController.ItemWisePurchase.cs" />
+    <Compile Include="Controllers\ReportController.VegetableItemSelling.cs" />
+    <Compile Include="Controllers\ReportController.PrintAllItemsList.cs" />
     <Compile Include="Controllers\EcommerceStockController.cs" />
     <Compile Include="Controllers\ReportController.Profit.cs" />
     <Compile Include="Models\ProfitReportViewModel.cs" />
@@ -245,10 +263,17 @@
     <Compile Include="Models\ItemWisePurchaseReportViewModel.cs" />
     <Content Include="Views\Report\ItemWisePurchaseReport.cshtml" />
     <Content Include="CustomJs\ItemWisePurchaseReport.js" />
+    <Content Include="Reports\VegetableItemSellingReport.rdlc">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Reports\PrintAllItemsList.rdlc">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </Content>
     <Content Include="Reports\ItemWisePurchaseReport.rdlc">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </Content>
     <Compile Include="Models\ItemSellingReportViewModel.cs" />
+    <Content Include="Views\Report\VegetableItemSellingReport.cshtml" />
     <Content Include="Views\Report\ItemSellingReport.cshtml" />
     <Content Include="Reports\TopSellingItems.rdlc">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
@@ -265,7 +290,11 @@
     <Compile Include="Controllers\InventoryModuleController.cs" />
     <Compile Include="Controllers\InventoryModuleController.DamageVoucher.cs" />
     <Compile Include="Controllers\ItemCreationController.cs" />
+    <Compile Include="Controllers\ItemCreationController.Bulk.cs" />
+    <Compile Include="Controllers\ItemCreationController.Scale.cs" />
     <Compile Include="Controllers\StoreItemPricesController.cs" />
+    <Compile Include="Controllers\CurrentStockController.cs" />
+    <Compile Include="Controllers\PriceCheckerController.cs" />
     <Compile Include="Models\StoreItemPricesPage.cs" />
     <Compile Include="Controllers\ManageController.cs" />
     <Compile Include="Controllers\POSManageController.cs" />
@@ -273,10 +302,20 @@
     <Compile Include="Controllers\PurchaseReturnController.cs" />
     <Compile Include="Controllers\ReportController.cs" />
     <Compile Include="Controllers\SalesController.cs" />
+    <Compile Include="Controllers\SalesController.CustomerPayments.cs" />
+    <Content Include="Database\AddPosCustomerPayments.sql" />
+    <Content Include="Database\AddPosCustomerOpeningBalancePayments.sql" />
+    <Content Include="Database\AddCustomerPaymentsToTouchZReading.sql" />
+    <Content Include="Database\AddCustomerOpeningBalance.sql" />
+    <Content Include="Database\AddCustomerCreditLimit.sql" />
+    <Content Include="Views\Sales\CustomerPayments.cshtml" />
     <Compile Include="Controllers\SalesReturnController.cs" />
     <Compile Include="Controllers\StockReportController.cs" />
+    <Compile Include="Controllers\CustomerStatementController.cs" />
     <Compile Include="Controllers\SubgruopController.cs" />
     <Compile Include="Controllers\SupplierController.cs" />
+    <Compile Include="Controllers\CustomerController.cs" />
+    <Content Include="Views\Customer\Index.cshtml" />
     <Compile Include="Controllers\UserController.cs" />
     <Compile Include="Controllers\UserRolesController.cs" />
     <Compile Include="Global.asax.cs">
@@ -528,6 +567,7 @@
     <Content Include="CustomJs\PurchaseReturn.js" />
     <Content Include="CustomJs\Purchase.js" />
     <Content Include="CustomJs\Item.js" />
+    <Content Include="CustomJs\ScaleItemTransfer.js" />
     <Content Include="CustomJs\ItemUplaod.js" />
     <Content Include="CustomJs\LanguageSetterJs.js" />
     <Content Include="CustomJs\Navigation.js" />
@@ -545,6 +585,7 @@
     <Content Include="Images\bg1.jpg" />
     <Content Include="Images\CompanyInfo.png" />
     <Content Include="Images\default.png" />
+    <Content Include="Images\touch-pos-grocery.png" />
     <Content Include="Images\delete-cart.png" />
     <Content Include="Images\ERP_LOGO.png" />
     <Content Include="Images\Hold.png" />
@@ -1034,6 +1075,9 @@
     <Content Include="Content\bootstrap-datepicker.standalone.css.map" />
     <Content Include="Content\bootstrap-datepicker.css.map" />
     <Content Include="App_Data\public.key" />
+    <Content Include="App_Data\ScaleSdk\SYSTEM.CFG" />
+    <Content Include="App_Data\ScaleSdk\x86\rtslabelscale.dll" />
+    <Content Include="App_Data\ScaleSdk\x64\rtslabelscale.dll" />
     <Content Include="libman.json" />
     <None Include="Reports\DataSet1.xsd">
       <SubType>Designer</SubType>
@@ -1280,7 +1324,12 @@
     <Content Include="Views\Group\Index.cshtml" />
     <Content Include="Views\Group\_GroupPartial.cshtml" />
     <Content Include="Views\ItemCreation\Index.cshtml" />
+    <Content Include="Views\ItemCreation\Bulk.cshtml" />
     <Content Include="Views\StoreItemPrices\Index.cshtml" />
+    <Content Include="Views\CurrentStock\Index.cshtml" />
+    <Content Include="Views\CurrentStock\_StockForm.cshtml" />
+    <Content Include="Views\CurrentStock\_StockScript.cshtml" />
+    <Content Include="Views\PriceChecker\Index.cshtml" />
     <Content Include="Views\ItemCreation\_ItemListPartial.cshtml" />
     <Content Include="Views\User\Index.cshtml" />
     <Content Include="Views\UserRoles\Index.cshtml" />
@@ -1294,6 +1343,7 @@
     <Content Include="Views\Report\Salereport.cshtml" />
     <Content Include="Views\Report\ScaleItemReport.cshtml" />
     <Content Include="Views\Report\WholeStockReport.cshtml" />
+    <Content Include="Views\CustomerStatement\Index.cshtml" />
     <Content Include="Views\Report\_GregorianReportDates.cshtml" />
     <Content Include="Views\Report\_ReportDateInputRules.cshtml" />
     <Content Include="Views\Report\PurchaseSaleReport.cshtml" />
@@ -1327,6 +1377,18 @@
     <Content Include="Views\StockReport\Index.cshtml" />
     <Content Include="Views\Report\ProfitLossReport.cshtml" />
     <Content Include="Views\Report\DayClosingReceipt.cshtml" />
+    <Content Include="Views\Accounts\_Receipts.cshtml" />
+    <Content Include="Views\Accounts\_Payments.cshtml" />
+    <Content Include="Views\Accounts\_Contras.cshtml" />
+    <Content Include="Views\Accounts\_DebitNotes.cshtml" />
+    <Content Include="Views\Accounts\_CreditNotes.cshtml" />
+    <Content Include="Views\Accounts\_GeneralLedger.cshtml" />
+    <Content Include="Views\Accounts\_CashBankBook.cshtml" />
+    <Content Include="Views\Accounts\_Customers.cshtml" />
+    <Content Include="Views\Accounts\_CustomerOpening.cshtml" />
+    <Content Include="Views\Accounts\_CreditInvoices.cshtml" />
+    <Content Include="Database\AddCreditSalesAR4.sql" />
+    <Content Include="Views\Accounts\_CustomerStatement.cshtml" />
   </ItemGroup>
   <ItemGroup>
     <Folder Include="TempFiles\" />
@@ -1347,9 +1409,6 @@
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </EmbeddedResource>
     <EmbeddedResource Include="Reports\Cashdrawer.rdlc">
-      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-    </EmbeddedResource>
-    <EmbeddedResource Include="Reports\DayClosingA4.rdlc">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </EmbeddedResource>
     <EmbeddedResource Include="Reports\DayClosingReceipt80mm.rdlc">
@@ -1397,6 +1456,9 @@
     <EmbeddedResource Include="Reports\InvWiseSaleSummaryArb.rdlc">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </EmbeddedResource>
+    <EmbeddedResource Include="Reports\JournalVoucher.rdlc">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </EmbeddedResource>
     <EmbeddedResource Include="Reports\Labour.rdlc">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </EmbeddedResource>
@@ -1418,6 +1480,25 @@
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </EmbeddedResource>
     <EmbeddedResource Include="Reports\PurchasePrint.rdlc">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Reports\ContraVoucher.rdlc">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </EmbeddedResource>
+    <Content Include="Reports\GeneralLedger.rdlc" />
+    <Content Include="Reports\CustomerStatement.rdlc">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </Content>
+    <EmbeddedResource Include="Reports\CreditNoteVoucher.rdlc">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Reports\DebitNoteVoucher.rdlc">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Reports\PaymentVoucher.rdlc">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Reports\ReceiptVoucher.rdlc">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </EmbeddedResource>
     <EmbeddedResource Include="Reports\RptDamageDetailsArb.rdlc">
@@ -1564,6 +1645,24 @@
     <Content Include="Views\Accounts\Index.cshtml" />
     <Content Include="Views\Accounts\_Journals.cshtml" />
     <Content Include="Database\CreateAccountingCore.sql" />
+    <Content Include="Database\AddPaymentVoucher.sql" />
+    <Content Include="Database\AddContraVoucher.sql" />
+    <Content Include="Database\AddDebitNoteVoucher.sql" />
+    <Content Include="Database\CorrectDebitNoteVoucher.sql" />
+    <Content Include="Database\AddCreditNoteVoucher.sql" />
+    <Content Include="Database\AddGeneralLedger.sql" />
+    <Content Include="Database\AddJournalManualReference.sql" />
+    <Content Include="Database\AddCashBankBook.sql" />
+    <Content Include="Database\AddAccountsReceivableFoundation.sql" />
+    <Content Include="Database\AddCustomerOpeningBalance.sql" />
+    <Content Include="Database\AddSalesAccountingPosting.sql" />
+    <Content Include="Database\AddInventoryPostingAccounts.sql" />
+    <Content Include="Database\AddTransferAccountingPosting.sql" />
+    <Content Include="Database\AddInventoryFinancialYears.sql" />
+    <Content Include="Database\AddSupplierStockReturns.sql" />
+    <Content Include="Database\AddInventoryAccountingPosting.sql" />
+    <Content Include="Database\AddStoreSupplierAccounts.sql" />
+    <Content Include="Database\UseNumericSupplierAccounts.sql" />
     <Content Include="Database\MigrateAccountingCompanyToPos.sql" />
     <Compile Include="Models\CountryMasterModels.cs" />
     <Content Include="Views\Country\Index.cshtml" />

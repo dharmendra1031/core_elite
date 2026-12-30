@@ -22,7 +22,7 @@ using System.Web.UI.WebControls;
 using Warning = Microsoft.Reporting.WebForms.Warning;
 namespace POS.Controllers
 {
-    public class DashboardController : Controller
+    public partial class DashboardController : Controller
     {
         public GenericUnitOfWork _unitOfWork = new GenericUnitOfWork();
         private POSDBMEntities db;
@@ -1027,6 +1027,8 @@ WHERE T.Store_No=@StoreNo AND T.Ds_PosNo=@pos AND T.Sno=@sno" + StorePackingSql.
             {
                 try
                 {
+                    formdata.Ds_Shift = db.Database.SqlQuery<int>(@"SELECT ISNULL(MAX(Ds_RecNo),0)+1 FROM dbo.POS_DaySummary WITH (UPDLOCK,HOLDLOCK) WHERE Store_No=@Store AND Ds_PosNo=@Pos",
+                        new SqlParameter("@Store", sessionStore), new SqlParameter("@Pos", sessionPos)).Single();
                     db.Database.ExecuteSqlCommand("EXEC dbo.usp_InventoryBegin;");
                     if (db.Database.SqlQuery<int>(StorePackingSql.UnavailableCart,
                         StorePackingSql.StoreParameter(sessionStore), new SqlParameter("@pos", sessionPos)).Any())
@@ -1069,10 +1071,11 @@ WHERE T.Store_No=@StoreNo AND T.Ds_PosNo=@pos AND T.Sno=@sno" + StorePackingSql.
                     {
                         //Save in daytran table
 
-                        var fixInvoiceQuery = @"UPDATE POS_TempDayTran SET Ds_InvoiceNo = @NewInvoice   WHERE Store_No = @StoreNo    AND Ds_PosNo = @PosNo";
+                        var fixInvoiceQuery = @"UPDATE POS_TempDayTran SET Ds_InvoiceNo = @NewInvoice, Ds_Zno = @ShiftNo WHERE Store_No = @StoreNo    AND Ds_PosNo = @PosNo";
                         db.Database.ExecuteSqlCommand(
                             fixInvoiceQuery,
                             new SqlParameter("@NewInvoice", formdata.Ds_InvoiceNo),
+                            new SqlParameter("@ShiftNo", formdata.Ds_Shift),
                             new SqlParameter("@StoreNo", formdata.Store_No.Trim()),
                             new SqlParameter("@PosNo", formdata.Ds_PosNo)
                         );
@@ -1205,9 +1208,10 @@ VALUES (@CustNo, @Amt, @CustomerName, @MobileNo)";
                             }
                             else
                             {
-                                decimal Shareamt = (Convert.ToDecimal(formdata.Ds_CustBalance) + Convert.ToDecimal(formdata.Ds_Total));
-                                query1 = "UPDATE  POS_ShareHolder SET Purchaseamt ='" + Shareamt + "' WHERE ( Custno = '" + formdata.Ds_CustCode + "')  ";
-                                db.Database.ExecuteSqlCommand(query1);
+                                db.Database.ExecuteSqlCommand(
+                                    "UPDATE dbo.POS_ShareHolder SET Purchaseamt = ISNULL(Purchaseamt, 0) + @Amount WHERE id = @CustomerId;",
+                                    new SqlParameter("@Amount", Convert.ToDecimal(formdata.Ds_Total)),
+                                    new SqlParameter("@CustomerId", custdetails.id));
                                 db.SaveChanges();
                             }
                         }
@@ -1222,6 +1226,14 @@ DECLARE @Enforce bit=CASE WHEN EXISTS(SELECT 1 FROM dbo.POS_AppSetup
 WHERE store_code=@Store AND PosNo=@Pos AND UPPER(LTRIM(RTRIM(ISNULL(Stock,N''))))=N'Y') THEN 1 ELSE 0 END;
 EXEC dbo.usp_InventoryAssertChanged @Enforce=@Enforce;",
 new SqlParameter("@Store", formdata.Store_No), new SqlParameter("@Pos", formdata.Ds_PosNo));
+                    POS.Services.PausedAccountsPosting.AssignSalesFinancialYear(db, formdata.Store_No, formdata.Ds_PosNo, formdata.Ds_InvoiceNo);
+                    // Automatic Accounts posting is temporarily paused.
+                    // db.Database.ExecuteSqlCommand(
+                    // "EXEC dbo.usp_PostPosSalesAccounting @StoreCode, @PosNo, @InvoiceNo, @IsReturn, @CashIncludesChange=1;",
+                    // new SqlParameter("@StoreCode", formdata.Store_No),
+                    // new SqlParameter("@PosNo", formdata.Ds_PosNo),
+                    // new SqlParameter("@InvoiceNo", formdata.Ds_InvoiceNo),
+                    // new SqlParameter("@IsReturn", formdata.Ds_Total < 0));
                     transaction.Commit();
                 }
                 catch (Exception ex)
@@ -1229,7 +1241,9 @@ new SqlParameter("@Store", formdata.Store_No), new SqlParameter("@Pos", formdata
                     try { transaction.Rollback(); } catch { /* Preserve the original SQL error. */ }
                     Response.StatusCode = 400;
                     Response.TrySkipIisCustomErrors = true;
-                    return Json(new { success = false, message = ex.GetBaseException().Message });
+                    var sqlError = ex.GetBaseException() as SqlException;
+                    return Json(new { success = false, message = ex.GetBaseException().Message,
+                        salesSetupRequired = sqlError != null && sqlError.Number == 51010 });
                 }
             }
             // Posting is complete. A printer/PDF error must not repeat the invoice.
@@ -1280,6 +1294,7 @@ new SqlParameter("@Store", formdata.Store_No), new SqlParameter("@Pos", formdata
             ReportParameter reportParameter = new ReportParameter("ReportParameter1", "Print");
             // Add the parameters to the report
             reportViewer.LocalReport.SetParameters(new ReportParameter[] { reportParameter });
+                SalesController.ApplyReceiptCustomerDue(reportViewer.LocalReport, db, storeno, posno, invno, GetSessionValue());
 
             //Byte
             Warning[] warnings;
@@ -1434,6 +1449,12 @@ new SqlParameter("@Store", formdata.Store_No), new SqlParameter("@Pos", formdata
         public ActionResult ZReading(string storecode, short posno, string password, int Sno, string Username, int shift, string Userid)
         {
             if (Session["UserName"] == null) { return RedirectToAction("Index", "Home"); }
+            string sessionStore = Convert.ToString(Session["StoreCode"] ?? Session["Storeno"]).Trim();
+            short sessionPos;
+            if (!short.TryParse(Convert.ToString(Session["Posno"]), out sessionPos) ||
+                sessionPos != posno || sessionStore != (storecode ?? "").Trim())
+                return new HttpStatusCodeResult(400, "Invalid store/POS.");
+            storecode = sessionStore;
             string lang = GetSessionValue();
             ViewBag.lang = lang;
             setlang(lang);
@@ -1451,13 +1472,17 @@ new SqlParameter("@Store", formdata.Store_No), new SqlParameter("@Pos", formdata
                 var PasswordZ = Cryptography.Decrypt(user.ZPass);
                 if (PasswordZ == password)
                 {
+                    using (var closeTx = db.Database.BeginTransaction(IsolationLevel.Serializable))
+                    {
+                    shift = db.Database.SqlQuery<int>(@"SELECT ISNULL(MAX(Ds_RecNo),0)+1 FROM dbo.POS_DaySummary WITH (UPDLOCK,HOLDLOCK) WHERE Store_No=@Store AND Ds_PosNo=@Pos",
+                        new SqlParameter("@Store", storecode), new SqlParameter("@Pos", posno)).Single();
                     string qry = @"SELECT COUNT(Ds_InvoiceNo) AS countinv FROM  POS_DayMast WHERE   Store_No='" + storecode.Trim() + "' and   (Ds_PosNo = '" + posno + "') AND (Ds_ZFlag = 0)";
                     var result = db.Database.SqlQuery<XReadingViewModel>(qry).FirstOrDefault();
 
                     if (result.countinv > 0)
                     {
                         //SalesManSales Saving here
-                        var query = "  INSERT INTO POS_SalesManSales(Ds_RecNo, Ds_PosNo, Ds_Date, Ds_DateNo, Ds_Time, Ds_Amount, Ds_Knet, Ds_Visa, Ds_Master, Ds_Am, Ds_Coupon, Ds_Ret, Ds_UserName, Ds_CountTINV, Ds_CountSH, Ds_CountNonSH, Ds_AdminName, Store_No, Ds_CostAmount) SELECT '" + shift + "', '" + posno + "','" + date + "' ,'" + dateno + "','" + time + "',  SUM(Ds_Cash - Ds_Change) AS amt2, SUM(Ds_Knet) AS knet, SUM(Ds_Visa) AS visa, SUM(Ds_Master) AS master, SUM(Ds_AmEx) AS amex, SUM(Ds_Coupon) AS Coupon, SUM(Ds_RetAmt) AS Retamt,Ds_Cashier,count(Ds_InvoiceNo) as countinv,count(Ds_InvoiceNo) as countinv,count(Ds_InvoiceNo) as countinv,'" + Admin_user + "',Store_No , SUM(Ds_CostAmount) AS Ds_CostAmount FROM   POS_DayMast WHERE      Store_No='" + storecode.Trim() + "' and   (Ds_PosNo = '" + posno + "') AND (Ds_ZFlag = 0) group by Ds_Shift,Ds_Cashier ,Ds_PosNo,Store_No";
+                        var query = "  INSERT INTO POS_SalesManSales(Ds_RecNo, Ds_PosNo, Ds_Date, Ds_DateNo, Ds_Time, Ds_Amount, Ds_Knet, Ds_Visa, Ds_Master, Ds_Am, Ds_Coupon, Ds_Ret, Ds_UserName, Ds_CountTINV, Ds_CountSH, Ds_CountNonSH, Ds_AdminName, Store_No, Ds_CostAmount) SELECT '" + shift + "', '" + posno + "','" + date + "' ,'" + dateno + "','" + time + "',  SUM(Ds_Cash - Ds_Change) AS amt2, SUM(Ds_Knet) AS knet, SUM(Ds_Visa) AS visa, SUM(Ds_Master) AS master, SUM(Ds_AmEx) AS amex, SUM(Ds_Coupon) AS Coupon, SUM(Ds_RetAmt) AS Retamt,Ds_Cashier,count(Ds_InvoiceNo) as countinv,count(Ds_InvoiceNo) as countinv,count(Ds_InvoiceNo) as countinv,'" + Admin_user + "',Store_No , SUM(Ds_CostAmount) AS Ds_CostAmount FROM   POS_DayMast WHERE      Store_No='" + storecode.Trim() + "' and   (Ds_PosNo = '" + posno + "') AND (Ds_ZFlag = 0) group by Ds_Cashier ,Ds_PosNo,Store_No";
                         db.Database.ExecuteSqlCommand(query);
                         db.SaveChanges();
 
@@ -1500,7 +1525,7 @@ SELECT COUNT(Visit_id), EmpName, RecNo ,Store_No,POS_No FROM     POS_CashdrawerD
                     db.Database.ExecuteSqlCommand(query3);
                     db.SaveChanges();
                     //update daymast zflag and zno
-                    var sql3 = @"UPDATE POS_DayMast SET    Ds_ZFlag = 1, Ds_ZNo = '" + shift + "'  WHERE Store_No='" + storecode.Trim() + "' and   (Ds_PosNo = '" + posno + "') AND (Ds_ZFlag = 0) ";
+                    var sql3 = @"UPDATE POS_DayMast SET    Ds_ZFlag = 1, Ds_Shift = '" + shift + "', Ds_ZNo = '" + shift + "'  WHERE Store_No='" + storecode.Trim() + "' and   (Ds_PosNo = '" + posno + "') AND (Ds_ZFlag = 0) ";
                     db.Database.ExecuteSqlCommand(sql3);
                     db.SaveChanges();
                     //update POS_DayTran zflag and zno
@@ -1508,6 +1533,8 @@ SELECT COUNT(Visit_id), EmpName, RecNo ,Store_No,POS_No FROM     POS_CashdrawerD
                     db.Database.ExecuteSqlCommand(sql4);
                     db.SaveChanges();
 
+                    closeTx.Commit();
+                    }
                     ViewBag.Message = "Success";
 
                     // call here for printing ZReading Rdlc
@@ -1776,20 +1803,20 @@ SELECT COUNT(Visit_id), EmpName, RecNo ,Store_No,POS_No FROM     POS_CashdrawerD
         {
             if (shift > 0)
             {
-                string qry = @"SELECT   COUNT(*)  as countno   FROM  pos_countinvcancel     WHERE        (Recno = '" + shift + "')";
+                string qry = @"SELECT   COUNT(*)  as countno FROM pos_countinvcancel WHERE (Recno = '" + shift + "')";
                 var result = db.Database.SqlQuery<RePrintZReading>(qry).FirstOrDefault();
                 var countCancelInv = result.countno;
-                string qry1 = @"SELECT   COUNT(*) as countno     FROM  pos_countcashdrawer      WHERE        (Recno = '" + shift + "')";
+                string qry1 = @"SELECT   COUNT(*) as countno FROM pos_countcashdrawer WHERE (Recno = '" + shift + "')";
                 var result1 = db.Database.SqlQuery<RePrintZReading>(qry1).FirstOrDefault();
                 var countCashDrawerOpen = result1.countno;
                 string sql = string.Empty;
                 if (countCancelInv > 0 && countCashDrawerOpen > 0)
                 {
-                    sql = @"SELECT POS_DaySummary_1.Ds_RecNo, POS_DaySummary_1.Ds_PosNo, POS_DaySummary_1.Ds_Date, POS_DaySummary_1.Ds_Time, POS_DaySummary_1.Ds_Amount, POS_DaySummary_1.Ds_InvFrom, POS_DaySummary_1.Ds_InvTo, POS_DaySummary_1.Ds_UserNo, POS_DaySummary_1.Ds_AmtKnet, POS_DaySummary_1.Ds_AmtVisa, POS_DaySummary_1.Ds_AmtMaster, POS_DaySummary_1.Ds_AmtAm, POS_DaySummary_1.Ds_Coupon, POS_DaySummary_1.Ds_Meat, POS_DaySummary_1.Ds_Ret, POS_DaySummary_1.Total_ZAmount, (SELECT SUM(Total_ZAmount) AS Expr1  FROM      POS_DaySummary  WHERE   Ds_RecNo < '" + shift + "') AS PreTotal, POS_DaySummary_1.Store_No, POS_SalesManSales.Ds_Amount AS smsDs_Amount, POS_SalesManSales.Ds_Knet, POS_SalesManSales.Ds_Visa, POS_SalesManSales.Ds_Master, POS_SalesManSales.Ds_Am, POS_SalesManSales.Ds_Coupon AS smsDs_Coupon, POS_SalesManSales.Ds_Ret AS smsDs_Ret, POS_SalesManSales.Ds_UserName, POS_SalesManSales.Ds_CountTINV, POS_AppCompany.CompanyNameArb, POS_AppCompany.AddressArb1, POS_AppCompany.Image1, POS_AppCompany.Image2, pos_CountCashdrawer.visit_id, pos_CountCashdrawer.EmpName, POS_CountInvCancel.Inv, POS_CountInvCancel.Cashier, POS_CountInvCancel.Admuser, POS_CountInvCancel.Inv_Amt,POS_CountInvCancel.totalamt   FROM     POS_DaySummary AS POS_DaySummary_1 INNER JOIN POS_SalesManSales ON POS_DaySummary_1.Ds_RecNo = POS_SalesManSales.Ds_RecNo INNER JOIN pos_CountCashdrawer ON POS_DaySummary_1.Ds_RecNo = pos_CountCashdrawer.RecNo INNER JOIN POS_CountInvCancel ON POS_DaySummary_1.Ds_RecNo = POS_CountInvCancel.Recno CROSS JOIN                  POS_AppCompany WHERE  (POS_DaySummary_1.Ds_RecNo = '" + shift + "')";
+                    sql = @"SELECT POS_DaySummary_1.Ds_RecNo, POS_DaySummary_1.Ds_PosNo, POS_DaySummary_1.Ds_Date, POS_DaySummary_1.Ds_Time, POS_DaySummary_1.Ds_Amount, POS_DaySummary_1.Ds_InvFrom, POS_DaySummary_1.Ds_InvTo, POS_DaySummary_1.Ds_UserNo, POS_DaySummary_1.Ds_AmtKnet, POS_DaySummary_1.Ds_AmtVisa, POS_DaySummary_1.Ds_AmtMaster, POS_DaySummary_1.Ds_AmtAm, POS_DaySummary_1.Ds_Coupon, POS_DaySummary_1.Ds_Meat, POS_DaySummary_1.Ds_Ret, POS_DaySummary_1.Total_ZAmount, (SELECT SUM(Total_ZAmount) AS Expr1  FROM POS_DaySummary  WHERE   Ds_RecNo < '" + shift + "') AS PreTotal, POS_DaySummary_1.Store_No, POS_SalesManSales.Ds_Amount AS smsDs_Amount, POS_SalesManSales.Ds_Knet, POS_SalesManSales.Ds_Visa, POS_SalesManSales.Ds_Master, POS_SalesManSales.Ds_Am, POS_SalesManSales.Ds_Coupon AS smsDs_Coupon, POS_SalesManSales.Ds_Ret AS smsDs_Ret, POS_SalesManSales.Ds_UserName, POS_SalesManSales.Ds_CountTINV, POS_AppCompany.CompanyNameArb, POS_AppCompany.AddressArb1, POS_AppCompany.Image1, POS_AppCompany.Image2, pos_CountCashdrawer.visit_id, pos_CountCashdrawer.EmpName, POS_CountInvCancel.Inv, POS_CountInvCancel.Cashier, POS_CountInvCancel.Admuser, POS_CountInvCancel.Inv_Amt,POS_CountInvCancel.totalamt FROM POS_DaySummary AS POS_DaySummary_1 INNER JOIN POS_SalesManSales ON POS_DaySummary_1.Ds_RecNo = POS_SalesManSales.Ds_RecNo INNER JOIN pos_CountCashdrawer ON POS_DaySummary_1.Ds_RecNo = pos_CountCashdrawer.RecNo INNER JOIN POS_CountInvCancel ON POS_DaySummary_1.Ds_RecNo = POS_CountInvCancel.Recno CROSS JOIN POS_AppCompany WHERE  (POS_DaySummary_1.Ds_RecNo = '" + shift + "')";
                 }
                 else if (countCancelInv > 0 && countCashDrawerOpen == 0)
                 {
-                    sql = @"SELECT        POS_DaySummary_1.Ds_RecNo, POS_DaySummary_1.Ds_PosNo, POS_DaySummary_1.Ds_Date, POS_DaySummary_1.Ds_Time, POS_DaySummary_1.Ds_Amount, POS_DaySummary_1.Ds_InvFrom, POS_DaySummary_1.Ds_InvTo, POS_DaySummary_1.Ds_UserNo, POS_DaySummary_1.Ds_AmtKnet, POS_DaySummary_1.Ds_AmtVisa, POS_DaySummary_1.Ds_AmtMaster, POS_DaySummary_1.Ds_AmtAm, POS_DaySummary_1.Ds_Coupon, POS_DaySummary_1.Ds_Meat, POS_DaySummary_1.Ds_Ret, POS_DaySummary_1.Total_ZAmount, (SELECT SUM(Total_ZAmount) AS Expr1  FROM      POS_DaySummary  WHERE   Ds_RecNo < '" + shift + "') AS PreTotal, POS_DaySummary_1.Store_No, POS_SalesManSales.Ds_Amount AS smsDs_Amount, POS_SalesManSales.Ds_Knet,  POS_SalesManSales.Ds_Visa, POS_SalesManSales.Ds_Master, POS_SalesManSales.Ds_Am, POS_SalesManSales.Ds_Coupon AS smsDs_Coupon, POS_SalesManSales.Ds_Ret AS smsDs_Ret,   POS_SalesManSales.Ds_UserName, POS_SalesManSales.Ds_CountTINV, POS_AppCompany.CompanyNameArb, POS_AppCompany.AddressArb1, POS_AppCompany.Image1, POS_AppCompany.Image2,   POS_CountInvCancel.Inv, POS_CountInvCancel.Cashier, POS_CountInvCancel.Admuser, POS_CountInvCancel.Inv_Amt,POS_CountInvCancel.totalamt FROM            POS_DaySummary AS POS_DaySummary_1 INNER JOIN  POS_SalesManSales ON POS_DaySummary_1.Ds_RecNo = POS_SalesManSales.Ds_RecNo INNER JOIN     POS_CountInvCancel ON POS_DaySummary_1.Ds_RecNo = POS_CountInvCancel.Recno CROSS JOIN  POS_AppCompany WHERE  (POS_DaySummary_1.Ds_RecNo = '" + shift + "')";
+                    sql = @"SELECT POS_DaySummary_1.Ds_RecNo, POS_DaySummary_1.Ds_PosNo, POS_DaySummary_1.Ds_Date, POS_DaySummary_1.Ds_Time, POS_DaySummary_1.Ds_Amount, POS_DaySummary_1.Ds_InvFrom, POS_DaySummary_1.Ds_InvTo, POS_DaySummary_1.Ds_UserNo, POS_DaySummary_1.Ds_AmtKnet, POS_DaySummary_1.Ds_AmtVisa, POS_DaySummary_1.Ds_AmtMaster, POS_DaySummary_1.Ds_AmtAm, POS_DaySummary_1.Ds_Coupon, POS_DaySummary_1.Ds_Meat, POS_DaySummary_1.Ds_Ret, POS_DaySummary_1.Total_ZAmount, (SELECT SUM(Total_ZAmount) AS Expr1  FROM      POS_DaySummary  WHERE   Ds_RecNo < '" + shift + "') AS PreTotal, POS_DaySummary_1.Store_No, POS_SalesManSales.Ds_Amount AS smsDs_Amount, POS_SalesManSales.Ds_Knet,  POS_SalesManSales.Ds_Visa, POS_SalesManSales.Ds_Master, POS_SalesManSales.Ds_Am, POS_SalesManSales.Ds_Coupon AS smsDs_Coupon, POS_SalesManSales.Ds_Ret AS smsDs_Ret,   POS_SalesManSales.Ds_UserName, POS_SalesManSales.Ds_CountTINV, POS_AppCompany.CompanyNameArb, POS_AppCompany.AddressArb1, POS_AppCompany.Image1, POS_AppCompany.Image2,   POS_CountInvCancel.Inv, POS_CountInvCancel.Cashier, POS_CountInvCancel.Admuser, POS_CountInvCancel.Inv_Amt,POS_CountInvCancel.totalamt FROM            POS_DaySummary AS POS_DaySummary_1 INNER JOIN  POS_SalesManSales ON POS_DaySummary_1.Ds_RecNo = POS_SalesManSales.Ds_RecNo INNER JOIN     POS_CountInvCancel ON POS_DaySummary_1.Ds_RecNo = POS_CountInvCancel.Recno CROSS JOIN  POS_AppCompany WHERE  (POS_DaySummary_1.Ds_RecNo = '" + shift + "')";
                 }
                 else if (countCancelInv == 0 && countCashDrawerOpen > 0)
                 {
@@ -2113,6 +2140,7 @@ SELECT COUNT(Visit_id), EmpName, RecNo ,Store_No,POS_No FROM     POS_CashdrawerD
                 ReportParameter reportParameter = new ReportParameter("ReportParameter1", "RePrint");
                 // Add the parameters to the report
                 reportViewer.LocalReport.SetParameters(new ReportParameter[] { reportParameter });
+                SalesController.ApplyReceiptCustomerDue(reportViewer.LocalReport, db, storecode, posno, invoiceNo, GetSessionValue());
 
                 //Byte
                 Warning[] warnings;
@@ -2210,6 +2238,7 @@ SELECT COUNT(Visit_id), EmpName, RecNo ,Store_No,POS_No FROM     POS_CashdrawerD
                 ReportParameter reportParameter = new ReportParameter("ReportParameter1", "RePrint");
                 // Add the parameters to the report
                 reportViewer.LocalReport.SetParameters(new ReportParameter[] { reportParameter });
+                SalesController.ApplyReceiptCustomerDue(reportViewer.LocalReport, db, storecode, posno, maxInvNo.Value, GetSessionValue());
 
                 //Byte
                 Warning[] warnings;
@@ -2325,7 +2354,7 @@ SELECT COUNT(Visit_id), EmpName, RecNo ,Store_No,POS_No FROM     POS_CashdrawerD
         [HttpGet]
         public ActionResult BindShiftNo(string storecode, short posno)
         {
-            int? MaxShiftNo = _unitOfWork.GetRepositoryInstance<POS_DaySummary>().GetListParameter(x => x.Store_No == storecode.Trim() && x.Ds_PosNo == posno).Max(u => (int?)u.Ds_RecNo);
+            int? MaxShiftNo = _unitOfWork.GetRepositoryInstance<POS_DaySummary>().GetAllRecordsIQueryable().Where(x => x.Store_No == storecode.Trim() && x.Ds_PosNo == posno).Max(u => (int?)u.Ds_RecNo);
             if (MaxShiftNo != null) { MaxShiftNo = (int.Parse(MaxShiftNo.ToString()) + 1); } else { MaxShiftNo = 1; }
             if (MaxShiftNo != null)
             {
@@ -2341,7 +2370,7 @@ SELECT COUNT(Visit_id), EmpName, RecNo ,Store_No,POS_No FROM     POS_CashdrawerD
         [HttpGet]
         public ActionResult BindInvNo(string storecode, short posno)
         {
-            int? MaxInvNo = _unitOfWork.GetRepositoryInstance<POS_DayMast>().GetListParameter(x => x.Store_No == storecode.Trim() && x.Ds_PosNo == posno).Max(u => (int?)u.Ds_InvoiceNo);
+            int? MaxInvNo = _unitOfWork.GetRepositoryInstance<POS_DayMast>().GetAllRecordsIQueryable().Where(x => x.Store_No == storecode.Trim() && x.Ds_PosNo == posno).Max(u => (int?)u.Ds_InvoiceNo);
             if (MaxInvNo != null) { MaxInvNo = (int.Parse(MaxInvNo.ToString()) + 1); } else { MaxInvNo = 1; }
             if (MaxInvNo != null)
             {

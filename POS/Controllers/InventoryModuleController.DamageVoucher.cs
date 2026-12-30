@@ -44,13 +44,16 @@ namespace POS.Controllers
         }
 
         [HttpGet]
-        public JsonResult SearchDamageSuppliers(string code, string name)
+        public JsonResult SearchDamageSuppliers(string code, string name, string fromStoreCode)
         {
             if (!HasLoginSession())
                 return Json(new { success = false, message = "Session expired. Please login again." }, JsonRequestBehavior.AllowGet);
 
             code = (code ?? string.Empty).Trim();
             name = (name ?? string.Empty).Trim();
+            string store, storeName, storeError;
+            if (!TryResolveEffectiveFromStore(fromStoreCode, out store, out storeName, out storeError))
+                return Json(new { success = false, message = storeError }, JsonRequestBehavior.AllowGet);
 
             try
             {
@@ -65,7 +68,8 @@ SELECT TOP 100
     CAST(ISNULL(SUPP_NAME, '') AS NVARCHAR(250)) AS SupplierNameArb,
     CAST(ISNULL(Phone, '') AS NVARCHAR(50)) AS Phone
 FROM dbo.POS_Suppliers
-WHERE (@Code = '' OR ISNULL(SUPP_CODE, '') LIKE '%' + @Code + '%')
+WHERE (StoreCode=@Store OR StoreCode IS NULL)
+  AND (@Code = '' OR ISNULL(SUPP_CODE, '') LIKE '%' + @Code + '%')
   AND (@Name = '' OR ISNULL(SUPP_NAME, '') LIKE '%' + @Name + '%'
                   OR ISNULL(SUPP_NAME_ENG, '') LIKE '%' + @Name + '%')
 ORDER BY SUPP_CODE;";
@@ -74,6 +78,7 @@ ORDER BY SUPP_CODE;";
                     sql,
                     new SqlParameter("@Code", code),
                     new SqlParameter("@Name", name),
+                    new SqlParameter("@Store", store),
                     new SqlParameter("@IsArabic", IsArabic() ? 1 : 0)
                 ).ToList();
 
@@ -86,7 +91,7 @@ ORDER BY SUPP_CODE;";
         }
 
         [HttpGet]
-        public JsonResult ResolveDamageSupplier(string code)
+        public JsonResult ResolveDamageSupplier(string code, string fromStoreCode)
         {
             if (!HasLoginSession())
                 return Json(new { success = false, message = "Session expired. Please login again." }, JsonRequestBehavior.AllowGet);
@@ -94,6 +99,9 @@ ORDER BY SUPP_CODE;";
             code = (code ?? string.Empty).Trim();
             if (string.IsNullOrWhiteSpace(code))
                 return Json(new { success = true, data = (object)null }, JsonRequestBehavior.AllowGet);
+            string store, storeName, storeError;
+            if (!TryResolveEffectiveFromStore(fromStoreCode, out store, out storeName, out storeError))
+                return Json(new { success = false, message = storeError }, JsonRequestBehavior.AllowGet);
 
             try
             {
@@ -108,11 +116,12 @@ SELECT TOP 1
     CAST(ISNULL(SUPP_NAME, '') AS NVARCHAR(250)) AS SupplierNameArb,
     CAST(ISNULL(Phone, '') AS NVARCHAR(50)) AS Phone
 FROM dbo.POS_Suppliers
-WHERE LTRIM(RTRIM(ISNULL(SUPP_CODE, ''))) = @Code;";
+WHERE LTRIM(RTRIM(ISNULL(SUPP_CODE, ''))) = @Code AND (StoreCode=@Store OR StoreCode IS NULL);";
 
                 DamageSupplierSearchVm supplier = db.Database.SqlQuery<DamageSupplierSearchVm>(
                     sql,
                     new SqlParameter("@Code", code),
+                    new SqlParameter("@Store", store),
                     new SqlParameter("@IsArabic", IsArabic() ? 1 : 0)
                 ).FirstOrDefault();
 
@@ -308,7 +317,7 @@ WHERE LTRIM(RTRIM(ISNULL(SUPP_CODE, ''))) = @Code;";
                             ? (object)request.VoucherNo.Value
                             : DBNull.Value;
                     cmd.Parameters.Add("@VoucherDate", SqlDbType.DateTime).Value = voucherDate;
-                    cmd.Parameters.Add("@FinancialYear", SqlDbType.NVarChar, 20).Value = DbValue(request.FinancialYear);
+                    cmd.Parameters.Add("@FinancialYear", SqlDbType.NVarChar, 20).Value = DBNull.Value;
                     cmd.Parameters.Add("@FromStoreCode", SqlDbType.NVarChar, 20).Value = request.FromStoreCode;
                     cmd.Parameters.Add("@SupplierCode", SqlDbType.NVarChar, 20).Value = DbValue(request.SupplierCode);
                     cmd.Parameters.Add("@ReferenceNo", SqlDbType.NVarChar, 50).Value = DbValue(request.ReferenceNo);
@@ -883,6 +892,8 @@ ORDER BY d.SNo;";
 
             if (!string.IsNullOrWhiteSpace(finalSupplierCode))
             {
+                if (db.POS_Suppliers.Any(s => s.SUPP_CODE == finalSupplierCode && s.StoreCode != null && s.StoreCode != request.FromStoreCode))
+                    return Msg("Select a supplier for this store.", "اختر موردًا لهذا المخزن.");
                 DamageSupplierSearchVm supplier = GetDamageSupplierByCode(finalSupplierCode);
                 if (supplier == null)
                     return Msg("Invalid Supplier Code.", "كود المورد غير صحيح.");

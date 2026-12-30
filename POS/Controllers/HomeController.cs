@@ -3,6 +3,8 @@ using POS.Helpers;
 using POS.Middleware;
 using POS.Models;
 using POS.Repository;
+using POS.Services;
+using System.Data.SqlClient;
 using System;
 using System.Collections.Generic;
 using System.Configuration;
@@ -88,6 +90,7 @@ namespace POS.Controllers
         [AllowAnonymous]
         public async Task<ActionResult> Login(UserLoginViewModel model)
         {
+            var p = Cryptography.Decrypt("I8JOwme9L3DrHS67HZ0DptzDpkFngR1sm83SMkDN0Iw=");
             Session["error"] = "";
             ViewBag.Message = "";
             if (model.Ds_PosNo == null) { model.Ds_PosNo = 0; }
@@ -100,7 +103,8 @@ namespace POS.Controllers
                     );
                 string enTicket = FormsAuthentication.Encrypt(authTicket);
                 HttpCookie faCookie = new HttpCookie("Cookie1", enTicket);
-                Response.Cookies.Add(faCookie);
+                ActiveUserSession.Claim(db, Session, "admin:2830").Attach(db, Session);
+                Response.Cookies.Set(faCookie);
 
                 Session["Storeno"] = model.Store_code;
                 Session["StoreCode"] = model.Store_code;
@@ -118,27 +122,43 @@ namespace POS.Controllers
             }
             else
             {
-                var p = Cryptography.Decrypt("DcB0ZcqqcP8faiF0zNtivQ==");
+                //var p = Cryptography.Decrypt("DcB0ZcqqcP8faiF0zNtivQ==");
                 if (model.Ds_PosNo <= 0) { Session["error"] = "PosnoError"; return RedirectToAction("Index", "Dashboard"); }
                 var Password = Cryptography.Encrypt(model.UserPass.Trim());
                 var user = _unitOfWork.GetRepositoryInstance<POS_Users>().GetListParameter(i => i.UserName == model.UserName.Trim() && i.UserPass == Password && i.Location_ID == model.Store_code.Trim()).FirstOrDefault();
                 //var user = _unitOfWork.GetRepositoryInstance<POS_Users>().GetListParameter(i => i.Emp_ID == model.UserName.Trim() && i.UserPass == Password && i.Location_ID == model.Store_code.Trim()).FirstOrDefault();
                 if (user != null)
                 {
-                    string userData = JsonConvert.SerializeObject(user);
-                    FormsAuthenticationTicket authTicket = new FormsAuthenticationTicket
-                        (
-                             1, model.UserName, DateTime.Now, DateTime.Now.AddHours(1), false, userData
-                        );
-                    string enTicket = FormsAuthentication.Encrypt(authTicket);
-                    HttpCookie faCookie = new HttpCookie("Cookie1", enTicket);
-                    Response.Cookies.Add(faCookie);
+                    ActiveUserSession lease = null;
 
-                    var loginsts = "0";
-                    var logindetail = _unitOfWork.GetRepositoryInstance<POS_LoginInfo>().GetListParameter(i => i.POSNo == model.Ds_PosNo && i.Store == model.Store_code.Trim()).FirstOrDefault();
-
-                    if (logindetail == null)
+                    try
                     {
+                        var logindetail = _unitOfWork.GetRepositoryInstance<POS_LoginInfo>()
+                            .GetListParameter(i => i.POSNo == model.Ds_PosNo && i.Store == model.Store_code.Trim())
+                            .FirstOrDefault();
+
+                        if (logindetail == null || logindetail.UserID == model.UserName.Trim())
+                        {
+                            var listitem = new POS_LoginInfo
+                            {
+                                UserID = user.Emp_ID.ToString().Trim(),
+                                Store = model.Store_code,
+                                UserName = user.UserName,
+                                LoginStatus = 1,
+                                POSNo = int.Parse(model.Ds_PosNo.ToString())
+                            };
+                            _unitOfWork.GetRepositoryInstance<POS_LoginInfo>().Insert(listitem);
+                        }
+
+                        var authTicket = new FormsAuthenticationTicket(
+                            1, model.UserName, DateTime.Now, DateTime.Now.AddHours(1), false,
+                            JsonConvert.SerializeObject(user));
+                        var cookie = new HttpCookie("Cookie1", FormsAuthentication.Encrypt(authTicket));
+
+                        lease = ActiveUserSession.Claim(db, Session,
+                            "user:" + user.id.ToString(CultureInfo.InvariantCulture));
+                        lease.Attach(db, Session);
+                        Response.Cookies.Set(cookie);
                         Session["Storeno"] = model.Store_code;
                         Session["StoreCode"] = model.Store_code;
                         Session["StoreName"] = user.Location_Name;
@@ -147,91 +167,16 @@ namespace POS.Controllers
                         ViewBag.username = user.UserName;
                         Session["UserName"] = user.UserName;
                         Session["usertype"] = "Cashier";
-                        Session.Remove(POS.Services.ModuleAccess.AdministratorSessionKey);
-                        Session[POS.Services.ModuleAccess.UserSessionKey] = user.id;
-                        POS_LoginInfo listitem = new POS_LoginInfo();
-                        listitem.UserID = user.Emp_ID.ToString().Trim();
-                        listitem.Store = model.Store_code;
-                        listitem.UserName = user.UserName;
-                        listitem.LoginStatus = 1;
-                        listitem.POSNo = int.Parse(model.Ds_PosNo.ToString());
-                        _unitOfWork.GetRepositoryInstance<POS_LoginInfo>().Insert(listitem);
-                        var message = "Success";
-                        return Json(message, JsonRequestBehavior.AllowGet);
+                        Session.Remove(ModuleAccess.AdministratorSessionKey);
+                        Session[ModuleAccess.UserSessionKey] = user.id;
+                        return Json("Success", JsonRequestBehavior.AllowGet);
                     }
-                    else
+                    catch
                     {
-                        if (logindetail.UserID == model.UserName.Trim())
-                        {
-                            loginsts = logindetail.LoginStatus.ToString();
-                            if (loginsts == "1")
-                            {
-                               Session["Storeno"] = model.Store_code;
-                                Session["StoreCode"] = model.Store_code;
-                                Session["StoreName"] = user.Location_Name;
-                                Session["Posno"] = model.Ds_PosNo;
-                                Session["userid"] = user.Emp_ID;
-                                ViewBag.username = user.UserName;
-                                Session["UserName"] = user.UserName;
-                                Session["usertype"] = "Cashier";
-                                Session.Remove(POS.Services.ModuleAccess.AdministratorSessionKey);
-                                Session[POS.Services.ModuleAccess.UserSessionKey] = user.id;
-                                POS_LoginInfo listitem = new POS_LoginInfo();
-                                listitem.UserID = user.Emp_ID.ToString().Trim();
-                                listitem.Store = model.Store_code;
-                                listitem.UserName = user.UserName;
-                                listitem.LoginStatus = 1;
-                                listitem.POSNo = int.Parse(model.Ds_PosNo.ToString());
-                                _unitOfWork.GetRepositoryInstance<POS_LoginInfo>().Insert(listitem);
-                                var message = "Success";
-                                return Json(message, JsonRequestBehavior.AllowGet);
-
-                                //var message = "alreadyLogin";
-                                //return Json(message, JsonRequestBehavior.AllowGet);
-                                //return RedirectToAction("Index", "Dashboard");
-                            }
-                            else
-                            {
-                                Session["Storeno"] = model.Store_code;
-                                Session["StoreCode"] = model.Store_code;
-                                Session["StoreName"] = user.Location_Name;
-                                Session["Posno"] = model.Ds_PosNo;
-                                Session["userid"] = user.Emp_ID;
-                                ViewBag.username = user.UserName;
-                                Session["UserName"] = user.UserName;
-                                Session["usertype"] = "Cashier";
-                                Session.Remove(POS.Services.ModuleAccess.AdministratorSessionKey);
-                                Session[POS.Services.ModuleAccess.UserSessionKey] = user.id;
-                                POS_LoginInfo listitem = new POS_LoginInfo();
-                                listitem.UserID = user.Emp_ID.ToString().Trim();
-                                listitem.Store = model.Store_code;
-                                listitem.UserName = user.UserName;
-                                listitem.LoginStatus = 1;
-                                listitem.POSNo = int.Parse(model.Ds_PosNo.ToString());
-                                _unitOfWork.GetRepositoryInstance<POS_LoginInfo>().Insert(listitem);
-                                var message = "Success";
-                                return Json(message, JsonRequestBehavior.AllowGet);
-                                return RedirectToAction("Index", "Dashboard");
-                            }
-                        }
-                        else
-                        {
-                            Session["Storeno"] = model.Store_code;
-                            Session["StoreCode"] = model.Store_code;
-                            Session["StoreName"] = user.Location_Name;
-                            Session["Posno"] = model.Ds_PosNo;
-                            Session["userid"] = user.Emp_ID;
-                            ViewBag.username = user.UserName;
-                            Session["UserName"] = user.UserName;
-                            Session["usertype"] = "Cashier";
-                            Session.Remove(POS.Services.ModuleAccess.AdministratorSessionKey);
-                            Session[POS.Services.ModuleAccess.UserSessionKey] = user.id;
-                            var message = "Success";
-                            return Json(message, JsonRequestBehavior.AllowGet);
-                            return RedirectToAction("Index", "Dashboard");
-                        }
+                        if (lease != null && !ReferenceEquals(Session[ActiveUserSession.SessionKey], lease))
+                            lease.Release(db);
+                        throw;
                     }
-
                 }
                 else
                 {
@@ -267,9 +212,13 @@ namespace POS.Controllers
 
         public ActionResult LogOut(string store, int posno)
         {
-            var sql = @"delete from POS_LoginInfo  WHERE Store='" + store + "'  And  POSNo='" + posno + "'";
-            db.Database.ExecuteSqlCommand(sql);
-            db.SaveChanges();
+            var lease = Session[ActiveUserSession.SessionKey] as ActiveUserSession;
+            if (lease == null) return RedirectToAction("Index", "Home");
+
+            db.Database.ExecuteSqlCommand("DELETE FROM POS_LoginInfo WHERE Store=@Store AND POSNo=@PosNo",
+                new SqlParameter("@Store", (object)store ?? DBNull.Value), new SqlParameter("@PosNo", posno));
+            lease.Release(db);
+            Session.Remove(ActiveUserSession.SessionKey);
             HttpCookie cookie = new HttpCookie("Cookie1", "");
             cookie.Expires = DateTime.Now.AddYears(-1);
             Response.Cookies.Add(cookie);

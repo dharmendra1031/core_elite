@@ -28,6 +28,7 @@
 
                 <div class="bg-secondary text-center py-2 font-weight-bold text-white">
                     @POS.Localization.Content.AddSupplier
+                    <span class="ml-2">@(ViewBag.lang == "arb" ? "المخزن" : "Store") <bdi>@ViewBag.SupplierStoreCode</bdi></span>
                 </div>
 
                 @Html.ValidationSummary(true, "", new { @class = "text-danger" })
@@ -101,10 +102,10 @@
     </div>
 </div>
 
-<script src="~/Scripts/jquery-3.7.1.min.js"></script>
+@section scripts {
 <script src="~/CustomJs/sweetalert.min.js"></script>
 
-<script src="~/CustomJs/supplier.js"></script>
+<script src="@(Url.Content("~/CustomJs/supplier.js") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/CustomJs/supplier.js")).Ticks)"></script>
 
 <script>
     $(document).ready(function () {
@@ -114,3 +115,4 @@
         UpDownArrow();
     });
 </script>
+}

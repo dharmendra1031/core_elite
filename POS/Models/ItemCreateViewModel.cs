@@ -8,6 +8,8 @@ namespace POS.Models
     public class ItemCreateViewModel
     {
         public POS_ITEM Item { get; set; }
+        public string ItemCodePreview { get; set; }
+        public string[] GeneratedPackingBarcodes { get; set; }
         public string[] StoreCodes { get; set; }
         public List<POS_ItemPacking> PackingList { get; set; } = new List<POS_ItemPacking>();
 
